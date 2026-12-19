@@ -7647,6 +7647,58 @@ fn test_parental_bond_multi_hit() {
 }
 
 #[test]
+fn blizzard_bypasses_accuracy_only_in_active_snow_or_hail() {
+    for (weather, ability, turns, guaranteed) in [
+        (Weather::SNOW, Abilities::NONE, 4, true),
+        (Weather::HAIL, Abilities::NONE, 4, true),
+        (Weather::SNOW, Abilities::CLOUDNINE, 4, false),
+        (Weather::SNOW, Abilities::AIRLOCK, 4, false),
+        (Weather::SAND, Abilities::NONE, 4, false),
+        (Weather::NONE, Abilities::NONE, 0, false),
+    ] {
+        let mut state = State::default();
+        state.weather.weather_type = weather;
+        state.weather.turns_remaining = turns;
+        // Weather chip must not count as a Blizzard hit.
+        for slot in [SlotReference::SlotA, SlotReference::SlotB] {
+            state.sides[1].get_active(&slot).types = (PokemonType::ICE, PokemonType::STEEL);
+        }
+        state.sides[1].get_active(&SlotReference::SlotB).ability = ability;
+        state.sides[0].slot_a.accuracy_boost = -1;
+        state.sides[0]
+            .get_active(&SlotReference::SlotA)
+            .replace_move(PokemonMoveIndex::M0, Choices::BLIZZARD);
+        let outcomes = generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::Move(
+                SlotReference::SlotA,
+                SideReference::SideTwo,
+                PokemonMoveIndex::M0,
+            ),
+            &MoveChoice::None,
+            &MoveChoice::None,
+            &MoveChoice::None,
+            true,
+        );
+        assert!(!outcomes.is_empty());
+        for target in [PokemonIndex::P0, PokemonIndex::P1] {
+            let hit = |branch: &StateInstructions| {
+                branch.instruction_list.iter().any(|ins| {
+                    matches!(ins, Instruction::Damage(d) if d.side_ref == SideReference::SideTwo
+                    && d.pokemon_index == target && d.damage_amount > 0)
+                })
+            };
+            assert!(outcomes.iter().any(hit));
+            assert_eq!(
+                outcomes.iter().all(hit),
+                guaranteed,
+                "{weather:?} {ability:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_accuracy_lowered_affects_move_hit_chance() {
     let mut state = State::default();
     state.sides[0].slot_a.accuracy_boost = -1;

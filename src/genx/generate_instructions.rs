@@ -1380,7 +1380,7 @@ fn check_move_hit_or_miss(
 
     Otherwise, update the incoming instructions' percent_hit to reflect the chance of the move hitting
     */
-    let attacking_side = state.get_side(attacking_side_ref);
+    let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_pokemon_index = attacking_side
         .get_slot_immutable(attacking_slot_ref)
         .active_index;
@@ -1396,6 +1396,13 @@ fn check_move_hit_or_miss(
 
     if damage.is_some_and(|(normal, _)| normal.is_immune()) {
         percent_hit = 0.0;
+    } else if choice.move_id == Choices::BLIZZARD
+        && choice.accuracy > 0.0
+        && matches!(state.get_weather(), Weather::SNOW | Weather::HAIL)
+    {
+        // Bypass the accuracy check even after accuracy drops. Resolve weather
+        // here so a switch to Sand Stream or Cloud Nine can remove the effect.
+        percent_hit = 1.0;
     }
 
     if percent_hit < 1.0 {

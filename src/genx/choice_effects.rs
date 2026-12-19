@@ -647,11 +647,6 @@ pub fn modify_choice(
                 attacker_choice.base_power /= 2.0;
             }
         }
-        Choices::BLIZZARD => {
-            if state.weather_is_active(&Weather::HAIL) {
-                attacker_choice.accuracy = 100.0;
-            }
-        }
         Choices::HURRICANE
         | Choices::THUNDER
         | Choices::BLEAKWINDSTORM
