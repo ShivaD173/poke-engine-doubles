@@ -419,10 +419,31 @@ fn do_mcts<R: Rng + ?Sized>(
 
 pub fn perform_mcts(
     state: &mut State,
+    side_one_options: Vec<(MoveChoice, MoveChoice)>,
+    side_two_options: Vec<(MoveChoice, MoveChoice)>,
+    max_time: Duration,
+) -> MctsResult {
+    perform_mcts_with_progress::<std::convert::Infallible>(
+        state,
+        side_one_options,
+        side_two_options,
+        max_time,
+        None,
+    )
+    .unwrap()
+}
+
+pub type ReportProgress<'a, E> = dyn FnMut(&State, &MctsResult, bool) -> Result<(), E> + 'a;
+
+/// Publish cumulative root statistics without releasing or restarting the tree.
+/// The final report precedes destruction of the potentially large child map.
+pub fn perform_mcts_with_progress<E>(
+    state: &mut State,
     mut side_one_options: Vec<(MoveChoice, MoveChoice)>,
     mut side_two_options: Vec<(MoveChoice, MoveChoice)>,
     max_time: Duration,
-) -> MctsResult {
+    mut report: Option<&mut ReportProgress<'_, E>>,
+) -> Result<MctsResult, E> {
     let mut root_node = Node::new(0);
     unsafe {
         root_node.populate(&mut side_one_options, &mut side_two_options);
@@ -434,8 +455,20 @@ pub fn perform_mcts(
     let root_eval = evaluate(state);
     let mut path = Vec::with_capacity(16);
     let mut rng = rng();
+    let mut checkpoint = max_time.mul_f32(0.9);
     let start_time = std::time::Instant::now();
-    while start_time.elapsed() < max_time {
+    loop {
+        let elapsed = start_time.elapsed();
+        if elapsed >= max_time {
+            break;
+        }
+        if let Some(publish) = &mut report {
+            if elapsed >= checkpoint && root_node.times_visited > 0 {
+                publish(state, &collect_result(&root_node), false)?;
+                checkpoint = max_time;
+                continue;
+            }
+        }
         for _ in 0..1000 {
             do_mcts(
                 &mut root_node,
@@ -468,7 +501,11 @@ pub fn perform_mcts(
     #[cfg(feature = "mcts_stats")]
     print_tree_stats(&root_node, &children);
 
-    collect_result(&root_node)
+    let result = collect_result(&root_node);
+    if let Some(publish) = report {
+        publish(state, &result, true)?;
+    }
+    Ok(result)
 }
 
 fn collect_result(root: &Node) -> MctsResult {

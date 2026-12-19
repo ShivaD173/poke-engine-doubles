@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Callable, Optional
 
 from .poke_engine import *
 
@@ -109,7 +110,12 @@ def monte_carlo_tree_search(
 
 
 def monte_carlo_tree_search_team_preview(
-    state: State, filters: TeamPreviewFilters, duration_ms: int = 1000, threads: int = 1
+    state: State,
+    filters: TeamPreviewFilters,
+    duration_ms: int = 1000,
+    threads: int = 1,
+    *,
+    progress: Optional[Callable[[MctsResult, bool], None]] = None,
 ) -> MctsResult:
     """
     Perform monte-carlo-tree-search on the given state and for the given duration
@@ -120,11 +126,23 @@ def monte_carlo_tree_search_team_preview(
     :type duration_ms: int
     :param filters: an instance of TeamPreviewFilters
     :type filters: TeamPreviewFilters
+    :param progress: Single-thread callback receiving cumulative results and a
+        final flag. The final callback runs before tree cleanup.
     :param threads: number of threads to use for the search
     :type threads: int
     :return: the result of the search
     :rtype: MctsResult
     """
+
+    def report(result, finished):
+        progress(MctsResult._from_rust(result), finished)
+
     return MctsResult._from_rust(
-        mcts_team_preview(state, duration_ms, filters, threads)
+        mcts_team_preview(
+            state,
+            duration_ms,
+            filters,
+            threads,
+            report if progress is not None else None,
+        )
     )

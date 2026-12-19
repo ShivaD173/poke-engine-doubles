@@ -17,7 +17,7 @@ use poke_engine::engine::state::{
     MoveChoice, PokemonVolatileStatus, Terrain, VolatileStatusBitset, Weather,
 };
 use poke_engine::instruction::{Instruction, StateInstructions};
-use poke_engine::mcts::{perform_mcts, MctsResult, MctsSideResult};
+use poke_engine::mcts::{perform_mcts, perform_mcts_with_progress, MctsResult, MctsSideResult};
 use poke_engine::mcts_threaded::perform_mcts_shared_tree;
 use poke_engine::pokemon::PokemonName;
 use poke_engine::state::{
@@ -956,7 +956,7 @@ struct PyMctsResult {
 }
 
 impl PyMctsResult {
-    fn from_mcts_result(result: MctsResult, state: &State) -> Self {
+    fn from_mcts_result(result: &MctsResult, state: &State) -> Self {
         PyMctsResult {
             side_one: result
                 .s1
@@ -1024,11 +1024,14 @@ impl PyTeamPreviewFilters {
 }
 
 #[pyfunction]
+#[pyo3(signature = (py_state, duration_ms, team_preview_filter, threads=1, progress=None))]
 fn mcts_team_preview(
+    py: Python<'_>,
     py_state: PyState,
     duration_ms: u64,
     team_preview_filter: PyTeamPreviewFilters,
     threads: usize,
+    progress: Option<PyObject>,
 ) -> PyResult<PyMctsResult> {
     let mut state: State = py_state.into();
     if !state.team_preview {
@@ -1071,13 +1074,29 @@ fn mcts_team_preview(
     let s2_options = State::generate_team_preview_options(side_two_options_pokemon_index);
 
     let duration = Duration::from_millis(duration_ms);
-    let mcts_result = if threads > 1 {
+    let mcts_result = if let Some(callback) = progress {
+        if threads != 1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Preview progress requires a single search thread",
+            ));
+        }
+        perform_mcts_with_progress(
+            &mut state,
+            s1_options,
+            s2_options,
+            duration,
+            Some(&mut |state, result, finished| {
+                let snapshot = PyMctsResult::from_mcts_result(result, state);
+                callback.call1(py, (snapshot, finished)).map(|_| ())
+            }),
+        )?
+    } else if threads > 1 {
         perform_mcts_shared_tree(&mut state, s1_options, s2_options, duration, threads)
     } else {
         perform_mcts(&mut state, s1_options, s2_options, duration)
     };
 
-    let py_mcts_result = PyMctsResult::from_mcts_result(mcts_result, &state);
+    let py_mcts_result = PyMctsResult::from_mcts_result(&mcts_result, &state);
     Ok(py_mcts_result)
 }
 
@@ -1095,7 +1114,7 @@ fn mcts(py_state: PyState, mut duration_ms: u64, threads: usize) -> PyResult<PyM
     } else {
         perform_mcts(&mut state, s1_options, s2_options, duration)
     };
-    let py_mcts_result = PyMctsResult::from_mcts_result(mcts_result, &state);
+    let py_mcts_result = PyMctsResult::from_mcts_result(&mcts_result, &state);
     Ok(py_mcts_result)
 }
 

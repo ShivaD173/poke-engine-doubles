@@ -1,4 +1,4 @@
-from typing import List, Tuple, Set, Optional
+from typing import Callable, List, Tuple, Set, Optional
 
 from poke_engine import Weather, Terrain, PokemonIndex
 
@@ -483,6 +483,7 @@ def mcts_team_preview(
     duration_ms: int,
     team_preview_filter: TeamPreviewFilters,
     threads: int = 1,
+    progress: Optional[Callable[[MctsResult, bool], None]] = None,
 ) -> MctsResult:
     """
     Perform Monte Carlo Tree Search on the given state.
