@@ -157,7 +157,7 @@ fn terrain_modifier(
     defender: &Pokemon,
     choice: &Choice,
 ) -> f32 {
-    let terrain_boost = 1.3;
+    let terrain_boost = 5325.0 / 4096.0;
 
     match terrain {
         Terrain::ELECTRICTERRAIN => {
@@ -170,7 +170,11 @@ fn terrain_modifier(
         Terrain::GRASSYTERRAIN => {
             if choice.move_type == PokemonType::GRASS && attacker.is_grounded() {
                 terrain_boost
-            } else if choice.move_id == Choices::EARTHQUAKE {
+            } else if matches!(
+                choice.move_id,
+                Choices::EARTHQUAKE | Choices::BULLDOZE | Choices::MAGNITUDE
+            ) && defender.is_grounded()
+            {
                 0.5
             } else {
                 1.0
@@ -202,18 +206,12 @@ fn volatile_status_modifier(
     let mut modifier = 1.0;
     let atk = &attacking_slot.volatile_statuses;
 
-    if atk.contains(&PokemonVolatileStatus::HELPINGHAND) {
-        modifier *= 1.5;
-    }
     if atk.contains(&PokemonVolatileStatus::FLASHFIRE) && choice.move_type == PokemonType::FIRE {
         modifier *= 1.5;
     }
     if atk.contains(&PokemonVolatileStatus::SLOWSTART) && choice.category == MoveCategory::Physical
     {
         modifier *= 0.5;
-    }
-    if atk.contains(&PokemonVolatileStatus::CHARGE) && choice.move_type == PokemonType::ELECTRIC {
-        modifier *= 2.0;
     }
     if (atk.contains(&PokemonVolatileStatus::PROTOSYNTHESISATK)
         || atk.contains(&PokemonVolatileStatus::QUARKDRIVEATK))
@@ -547,89 +545,63 @@ fn get_attacking_and_defending_stats(
     )
 }
 
-fn common_pkmn_damage_calc(
-    attacking_slot: &SideSlot,
-    attacker: &Pokemon,
-    attacking_stat: i16,
-    crit_attacking_stat: i16,
-    target_slot: &SideSlot,
-    defender: &Pokemon,
-    defending_stat: i16,
-    crit_defending_stat: i16,
-    weather: &Weather,
-    terrain: &Terrain,
-    choice: &Choice,
-) -> (f32, f32) {
-    let mut damage: f32;
-    let mut crit_damage: f32;
-    let mut common_damage = 2.0 * attacker.level as f32;
-    common_damage = common_damage.floor() / 5.0;
-    common_damage = common_damage.floor() + 2.0;
-    common_damage = common_damage.floor() * choice.base_power;
-
-    damage = common_damage * attacking_stat as f32 / defending_stat as f32;
-    damage = damage.floor() / 50.0;
-    damage = damage.floor() + 2.0;
-
-    crit_damage = common_damage * crit_attacking_stat as f32 / crit_defending_stat as f32;
-    crit_damage = crit_damage.floor() / 50.0;
-    crit_damage = crit_damage.floor() + 2.0;
-
-    let defender_types = get_defending_types(&target_slot, defender, attacker, choice);
-
-    let mut damage_modifier = 1.0;
-
-    if defender.terastallized && choice.move_type == PokemonType::STELLAR {
-        damage_modifier *= 2.0;
-    } else if defender.ability == Abilities::TERASHELL && defender.hp == defender.maxhp {
-        damage_modifier *= 0.5;
-    } else {
-        damage_modifier *= _type_effectiveness_modifier(&choice.move_type, &defender_types);
-    }
-
-    if attacker.ability != Abilities::CLOUDNINE
-        && attacker.ability != Abilities::AIRLOCK
-        && defender.ability != Abilities::CLOUDNINE
-        && defender.ability != Abilities::AIRLOCK
-    {
-        damage_modifier *= weather_modifier(&choice.move_type, weather);
-    }
-
-    damage_modifier *= stab_modifier(&choice.move_type, &attacker);
-    damage_modifier *= burn_modifier(&choice.category, &attacker.status);
-    damage_modifier *= volatile_status_modifier(&choice, attacking_slot, target_slot);
-    damage_modifier *= terrain_modifier(terrain, attacker, defender, &choice);
-    if choice.spread_hit.unwrap_or(matches!(
-        choice.move_choice_target,
-        MoveChoiceTarget::AllFoes | MoveChoiceTarget::AllOther
-    )) {
-        damage_modifier *= 0.75;
-    }
-
-    damage = damage * damage_modifier;
-    crit_damage = crit_damage * damage_modifier;
-
-    (damage, crit_damage)
+// Showdown rounds fixed-point modifiers to nearest, with exact halves down.
+// The random factor, critical multiplier and resistances instead round down.
+#[inline]
+fn modify(value: u32, multiplier: u32) -> u32 {
+    (value * multiplier + 2047) >> 12
 }
 
-// This is a basic damage calculation function that assumes special effects/modifiers
-// are reflected in the `Choice` struct
-//
-// i.e. if an ability would multiply a move's base-power by 1.3x, that should already
-// be reflected in the `Choice`
-pub fn calculate_damage(
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DamageRange {
+    base: u32,
+    stab: u32,
+    effectiveness: u32,
+    final_modifier: u32,
+    burn: bool,
+}
+
+impl DamageRange {
+    pub(crate) fn is_immune(self) -> bool {
+        self.base == 0 || self.effectiveness == 0
+    }
+
+    #[inline]
+    pub(crate) fn roll(self, percent: u32) -> i16 {
+        if self.is_immune() {
+            return 0;
+        }
+        let randomized = self.base * percent / 100;
+        let stab = modify(randomized, self.stab);
+        // Effectiveness is a power of two. Four units represent neutral damage.
+        let mut damage = (stab * self.effectiveness) >> 2;
+        if self.burn {
+            damage /= 2;
+        }
+        modify(damage, self.final_modifier).clamp(1, i16::MAX as u32) as i16
+    }
+
+    pub(crate) fn rolls(self) -> impl Iterator<Item = i16> {
+        (85..=100).map(move |percent| self.roll(percent))
+    }
+
+    pub(crate) fn mean(self) -> i16 {
+        (self.rolls().map(i32::from).sum::<i32>() / 16) as i16
+    }
+}
+
+pub(crate) fn damage_ranges(
     state: &State,
     attacking_side_ref: SideReference,
     attacking_slot_ref: &SlotReference,
     target_side_ref: SideReference,
     target_slot_ref: &SlotReference,
     choice: &Choice,
-    _damage_rolls: DamageRolls,
-) -> Option<(i16, i16)> {
+) -> Option<(DamageRange, DamageRange)> {
     if choice.category == MoveCategory::Status || choice.category == MoveCategory::Switch {
         return None;
     } else if choice.base_power == 0.0 {
-        return Some((0, 0));
+        return Some(Default::default());
     }
     let attacking_side = state.get_side_immutable(attacking_side_ref);
     let attacking_slot = attacking_side.get_slot_immutable(attacking_slot_ref);
@@ -657,51 +629,105 @@ pub fn calculate_damage(
             effective_weather,
         );
 
-    let (mut damage, mut crit_damage) = common_pkmn_damage_calc(
-        attacking_slot,
-        attacker,
-        attacking_stat,
-        crit_attacking_stat,
-        defending_slot,
-        defender,
-        defending_stat,
-        crit_defending_stat,
-        &effective_weather,
-        &state.terrain.terrain_type,
+    let defending_types = get_defending_types(defending_slot, defender, attacker, choice);
+    let effectiveness = if defender.terastallized && choice.move_type == PokemonType::STELLAR {
+        2.0
+    } else if defender.ability == Abilities::TERASHELL && defender.hp == defender.maxhp {
+        0.5
+    } else {
+        _type_effectiveness_modifier(&choice.move_type, &defending_types)
+    };
+    let weather = weather_modifier(&choice.move_type, &effective_weather);
+    let volatile = volatile_status_modifier(choice, attacking_slot, defending_slot);
+    if effectiveness == 0.0 || weather == 0.0 || volatile == 0.0 {
+        return Some(Default::default());
+    }
+    let mut power =
+        choice.base_power * terrain_modifier(&state.get_terrain(), attacker, defender, choice);
+    let statuses = &attacking_slot.volatile_statuses;
+    if statuses.contains(&PokemonVolatileStatus::HELPINGHAND) {
+        power *= 1.5;
+    }
+    if statuses.contains(&PokemonVolatileStatus::CHARGE)
+        && choice.move_type == PokemonType::ELECTRIC
+    {
+        power *= 2.0;
+    }
+    // Round positive base power to nearest, breaking ties downward.
+    let power = (power - 0.5).ceil().max(1.0) as u32;
+    let spread = choice.spread_hit.unwrap_or(matches!(
+        choice.move_choice_target,
+        MoveChoiceTarget::AllFoes | MoveChoiceTarget::AllOther
+    ));
+    let stab = stab_modifier(&choice.move_type, attacker);
+    let stab = if choice.adaptability && stab == 2.0 {
+        9216
+    } else if choice.adaptability && stab == 1.5 {
+        8192
+    } else {
+        (stab * 4096.0) as u32
+    };
+    let burn = !choice.guts
+        && choice.move_id != Choices::FACADE
+        && burn_modifier(&choice.category, &attacker.status) < 1.0;
+    let conditions = &defending_side.side_conditions;
+    let screen = attacker.ability != Abilities::INFILTRATOR
+        && (conditions.aurora_veil > 0
+            || (conditions.reflect > 0 && choice.category == MoveCategory::Physical)
+            || (conditions.light_screen > 0 && choice.category == MoveCategory::Special));
+    let level_power = (2 * attacker.level as u32 / 5 + 2) * power;
+    let range = |attack: i16, defense: i16, critical: bool| {
+        let attack = modify(attack as u32, choice.attack_modifier).max(1);
+        let defense = modify(defense as u32, choice.defense_modifier).max(1);
+        let mut base = level_power * attack / (50 * defense) + 2;
+        if spread {
+            base = modify(base, 3072);
+        }
+        base = modify(base, (weather * 4096.0) as u32);
+        if critical {
+            base = base * 3 / 2;
+        }
+        let mut final_modifier = (choice.damage_modifier as f32 * volatile) as u32;
+        if screen && !critical {
+            final_modifier = (final_modifier * 2732 + 2048) >> 12;
+        }
+        DamageRange {
+            base,
+            stab,
+            effectiveness: (effectiveness * 4.0) as u32,
+            final_modifier,
+            burn,
+        }
+    };
+    Some((
+        range(attacking_stat, defending_stat, false),
+        range(crit_attacking_stat, crit_defending_stat, true),
+    ))
+}
+
+pub fn calculate_damage(
+    state: &State,
+    attacking_side_ref: SideReference,
+    attacking_slot_ref: &SlotReference,
+    target_side_ref: SideReference,
+    target_slot_ref: &SlotReference,
+    choice: &Choice,
+    damage_rolls: DamageRolls,
+) -> Option<(i16, i16)> {
+    let (normal, critical) = damage_ranges(
+        state,
+        attacking_side_ref,
+        attacking_slot_ref,
+        target_side_ref,
+        target_slot_ref,
         choice,
-    );
-    if attacker.ability != Abilities::INFILTRATOR {
-        if defending_side.side_conditions.aurora_veil > 0 {
-            damage *= 0.667
-        } else if defending_side.side_conditions.reflect > 0
-            && choice.category == MoveCategory::Physical
-        {
-            damage *= 0.667
-        } else if defending_side.side_conditions.light_screen > 0
-            && choice.category == MoveCategory::Special
-        {
-            damage *= 0.667
-        }
-    }
-
-    crit_damage *= CRIT_MULTIPLIER;
-
-    match _damage_rolls {
-        DamageRolls::Average => {
-            damage = damage.floor() * 0.925;
-            crit_damage = crit_damage.floor() * 0.925;
-        }
-        DamageRolls::Min => {
-            damage = damage.floor() * 0.85;
-            crit_damage = crit_damage.floor() * 0.85;
-        }
-        DamageRolls::Max => {
-            damage = damage.floor();
-            crit_damage = crit_damage.floor();
-        }
-    }
-
-    Some((damage as i16, crit_damage as i16))
+    )?;
+    let select = |range: DamageRange| match damage_rolls {
+        DamageRolls::Average => range.mean(),
+        DamageRolls::Min => range.roll(85),
+        DamageRolls::Max => range.roll(100),
+    };
+    Some((select(normal), select(critical)))
 }
 
 pub fn calculate_futuresight_damage(

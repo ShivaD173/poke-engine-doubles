@@ -112,8 +112,8 @@ fn one_target_spread_move_keeps_full_damage_without_wide_guard() {
     state.sides[1].pokemon.pkmn[1].hp = 0;
     let result = &attack(&mut state, Choices::DAZZLINGGLEAM)[0];
     state.apply_instructions(&result.instruction_list);
-    // Existing damage policy: floor(max roll) * .925, without a .75 spread penalty.
-    assert_eq!(state.sides[1].pokemon.pkmn[0].hp, 66);
+    // The 16 single-target rolls average 33.75 damage before truncation.
+    assert_eq!(state.sides[1].pokemon.pkmn[0].hp, 67);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn friend_guard_is_not_kept_after_its_holder_was_already_fainted() {
     state.sides[1].pokemon.pkmn[0].hp = 0;
     let result = &attack(&mut state, Choices::DAZZLINGGLEAM)[0];
     state.apply_instructions(&result.instruction_list);
-    assert_eq!(state.sides[1].pokemon.pkmn[1].hp, 66);
+    assert_eq!(state.sides[1].pokemon.pkmn[1].hp, 67);
 }
 
 #[test]
@@ -309,4 +309,31 @@ fn fixed_work_search_respects_its_seed_count_and_root_state() {
             assert_eq!(a.total_score.to_bits(), b.total_score.to_bits());
         }
     }
+}
+
+#[test]
+fn surf_counts_equal_hp_rolls_against_the_actual_ally() {
+    let mut state = State::default();
+    state.sides[0].pokemon.pkmn[0].replace_move(M::M0, Choices::SURF);
+    state.sides[0].pokemon.pkmn[1].hp = 30;
+    let before = state.serialize();
+    let results = generate_instructions_from_move_pair(
+        &mut state,
+        &MoveChoice::Move(L::SlotA, S::SideTwo, M::M0),
+        &MoveChoice::None,
+        &MoveChoice::None,
+        &MoveChoice::None,
+        true,
+    );
+    assert_eq!(before, state.serialize());
+    let mut ko_percent = 0.0;
+    for result in results {
+        state.apply_instructions(&result.instruction_list);
+        if state.sides[0].pokemon.pkmn[1].hp == 0 {
+            ko_percent += result.percentage;
+        }
+        state.reverse_instructions(&result.instruction_list);
+    }
+    // Surf's spread base is 31. Factors 97, 98, 99, and 100 all KO at 30 HP.
+    assert_eq!(ko_percent, 25.0);
 }

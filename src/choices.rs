@@ -17032,6 +17032,13 @@ pub struct Choice {
 
     // Per-execution context. Keep target classification separate from whether
     // the spread damage penalty applies (Wide Guard/redirection use the former).
+    // Stat modifiers apply before the damage formula. Final modifiers apply
+    // after randomness and type effectiveness. 4096 represents 1.0.
+    pub attack_modifier: u32,
+    pub defense_modifier: u32,
+    pub damage_modifier: u32,
+    pub adaptability: bool,
+    pub guts: bool,
     pub spread_hit: Option<bool>,
     pub target_ally_friend_guard: Option<bool>,
     pub defer_self_effects: bool,
@@ -17045,6 +17052,10 @@ impl fmt::Debug for Choice {
 }
 
 impl Choice {
+    pub fn chain_damage_modifier(&mut self, modifier: u32) {
+        self.damage_modifier = (self.damage_modifier * modifier + 2048) >> 12;
+    }
+
     pub fn multi_accuracy(&self) -> MultiAccuracyMove {
         match self.move_id {
             Choices::TRIPLEAXEL => MultiAccuracyMove::TripleHit,
@@ -17167,6 +17178,11 @@ impl Default for Choice {
             move_choice_target: MoveChoiceTarget::Normal,
             first_move: true,
             sleep_talk_move: false,
+            attack_modifier: 4096,
+            defense_modifier: 4096,
+            damage_modifier: 4096,
+            adaptability: false,
+            guts: false,
             spread_hit: None,
             target_ally_friend_guard: None,
             defer_self_effects: false,

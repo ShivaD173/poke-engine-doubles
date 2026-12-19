@@ -343,7 +343,7 @@ fn damage_reduction_berry(
                 new_item: Items::NONE,
             }));
         defending_pkmn.item = Items::NONE;
-        choice.base_power /= 2.0;
+        choice.chain_damage_modifier(2048);
     }
 }
 
@@ -589,7 +589,7 @@ pub fn item_before_move(
                     },
                 ));
                 target_pkmn.item = Items::NONE;
-                choice.base_power /= 2.0;
+                choice.chain_damage_modifier(2048);
             }
         }
         Items::COBABERRY => damage_reduction_berry(
@@ -1176,13 +1176,13 @@ pub fn item_modify_attack_against(
         }
         Items::ASSAULTVEST => {
             if attacking_choice.targets_special_defense() {
-                attacking_choice.base_power /= 1.5;
+                attacking_choice.defense_modifier = attacking_choice.defense_modifier * 3 / 2;
             }
         }
         Items::METALPOWDER
             if target_side.get_active_immutable(target_slot_ref).id == PokemonName::DITTO =>
         {
-            attacking_choice.base_power /= 1.5;
+            attacking_choice.defense_modifier = attacking_choice.defense_modifier * 3 / 2;
         }
         Items::CELLBATTERY => {
             if attacking_choice.move_type == PokemonType::ELECTRIC {
@@ -1206,7 +1206,7 @@ pub fn item_modify_attack_against(
             }
         }
         Items::EVIOLITE => {
-            attacking_choice.base_power /= 1.5;
+            attacking_choice.defense_modifier = attacking_choice.defense_modifier * 3 / 2;
         }
         Items::ROCKYHELMET => {
             if attacking_choice.flags.contact {
@@ -1298,12 +1298,12 @@ pub fn item_modify_attack_being_used(
         }
         Items::CHOICEBAND => {
             if attacking_choice.category == MoveCategory::Physical {
-                attacking_choice.base_power *= 1.5;
+                attacking_choice.attack_modifier = attacking_choice.attack_modifier * 3 / 2;
             }
         }
         Items::CHOICESPECS => {
             if attacking_choice.category == MoveCategory::Special {
-                attacking_choice.base_power *= 1.5;
+                attacking_choice.attack_modifier = attacking_choice.attack_modifier * 3 / 2;
             }
         }
         Items::DRAGONFANG | Items::DRAGONSCALE => {
@@ -1317,7 +1317,7 @@ pub fn item_modify_attack_being_used(
                 &defending_side.get_active_immutable(target_slot_ref),
             ) > 1.0
             {
-                attacking_choice.base_power *= 1.2;
+                attacking_choice.chain_damage_modifier(4915);
             }
         }
         Items::FAIRYFEATHER => {
@@ -1327,7 +1327,7 @@ pub fn item_modify_attack_being_used(
         }
         Items::LIFEORB => {
             if attacking_choice.category != MoveCategory::Status {
-                attacking_choice.base_power *= 1.3;
+                attacking_choice.chain_damage_modifier(5324);
 
                 if attacking_side
                     .get_active_immutable(attacking_slot_ref)

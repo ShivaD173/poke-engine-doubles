@@ -228,3 +228,41 @@ fn test_ivycudgel_changing_type() {
 
     assert_eq!(damage_rolls, Some(vec![68, 102]));
 }
+
+#[test]
+fn champions_grassy_glide_rolls_match_showdown() {
+    use poke_engine::engine::generate_instructions::calculate_damage_rolls_for_hit;
+    use poke_engine::engine::state::Terrain;
+    let mut state = State::default();
+    let rilla = &mut state.sides[0].pokemon.pkmn[0];
+    rilla.level = 50;
+    rilla.attack = 176;
+    rilla.types = (PokemonType::GRASS, PokemonType::TYPELESS);
+    let prim = &mut state.sides[1].pokemon.pkmn[0];
+    prim.defense = 117;
+    prim.types = (PokemonType::WATER, PokemonType::FAIRY);
+    state.terrain.terrain_type = Terrain::GRASSYTERRAIN;
+    state.terrain.turns_remaining = 4;
+    let mut rolls = |critical| {
+        calculate_damage_rolls_for_hit(
+            &mut state,
+            SideReference::SideOne,
+            &SlotReference::SlotA,
+            SideReference::SideTwo,
+            &SlotReference::SlotA,
+            MOVES[&Choices::GRASSYGLIDE].clone(),
+            &Choice::default(),
+            critical,
+        )
+        .unwrap()
+    };
+    assert_eq!(rolls(None), [146, 218]);
+    assert_eq!(
+        rolls(Some(false)),
+        [122, 126, 126, 128, 128, 132, 132, 134, 134, 138, 138, 140, 140, 144, 144, 146]
+    );
+    assert_eq!(
+        rolls(Some(true)),
+        [186, 186, 188, 192, 192, 194, 198, 200, 200, 204, 206, 210, 210, 212, 216, 218]
+    );
+}

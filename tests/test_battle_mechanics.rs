@@ -566,7 +566,7 @@ fn test_choice_item_locking_and_boost() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 38,
+                damage_amount: 37,
             }),
         ],
     }];
@@ -876,7 +876,7 @@ fn test_scald_always_thaws_user() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 68,
+                damage_amount: 67,
             }),
         ],
     }];
@@ -957,17 +957,17 @@ fn test_gulp_missile_surf_high_hp() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
         ],
     }];
@@ -1008,17 +1008,17 @@ fn test_gulp_missile_dive_low_hp() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
         ],
     }];
@@ -1076,7 +1076,7 @@ fn test_libero_changes_type() {
     let mut state = State::default();
     state.sides[0].pokemon.pkmn[0].ability = Abilities::LIBERO;
     state.sides[0].pokemon.pkmn[0].types = (PokemonType::NORMAL, PokemonType::TYPELESS);
-    state.sides[1].pokemon.pkmn[0].hp = 56;
+    state.sides[1].pokemon.pkmn[0].hp = 55;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
@@ -1111,7 +1111,7 @@ fn test_libero_changes_type() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 56,
+                damage_amount: 55,
             }),
         ],
     }];
@@ -1310,7 +1310,7 @@ fn test_gorilla_tactics_disables_other_moves() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 38,
+                damage_amount: 37,
             }),
         ],
     }];
@@ -2015,7 +2015,7 @@ fn test_increased_crit_move() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: if cfg!(feature = "mega") { 50 } else { 44 },
+                damage_amount: if cfg!(feature = "mega") { 50 } else { 43 },
             })],
         },
         StateInstructions {
@@ -2024,7 +2024,7 @@ fn test_increased_crit_move() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: if cfg!(feature = "mega") { 76 } else { 66 },
+                damage_amount: if cfg!(feature = "mega") { 75 } else { 65 },
             })],
         },
     ];
@@ -2065,7 +2065,7 @@ fn test_increased_crit_move_with_scope_lens() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: if cfg!(feature = "mega") { 50 } else { 44 },
+                damage_amount: if cfg!(feature = "mega") { 50 } else { 43 },
             })],
         },
         StateInstructions {
@@ -2074,7 +2074,7 @@ fn test_increased_crit_move_with_scope_lens() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: if cfg!(feature = "mega") { 76 } else { 66 },
+                damage_amount: if cfg!(feature = "mega") { 75 } else { 65 },
             })],
         },
     ];
@@ -2499,17 +2499,17 @@ fn test_surf_spread_move() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
         ],
     }];
@@ -2588,12 +2588,12 @@ fn test_surf_spread_move_does_not_hit_telepathy_ally() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
         ],
     }];
@@ -3235,12 +3235,12 @@ fn test_direct_boost_with_spread_move_only_boosts_once() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 37,
+                    damage_amount: 36,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 37,
+                    damage_amount: 36,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -3257,7 +3257,7 @@ fn test_direct_boost_with_spread_move_only_boosts_once() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 37,
+                    damage_amount: 36,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -3274,7 +3274,7 @@ fn test_direct_boost_with_spread_move_only_boosts_once() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 37,
+                    damage_amount: 36,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -3830,7 +3830,7 @@ fn test_friendguard_reduces_damage() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 20,
+            damage_amount: 19,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -3939,7 +3939,7 @@ fn test_helping_hand_being_used_on_ally() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 38,
+                damage_amount: 37,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideOne,
@@ -3989,7 +3989,7 @@ fn test_side_two_using_helping_hand() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 38,
+                damage_amount: 37,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
@@ -4330,7 +4330,7 @@ fn test_megasol_water_damage_reduced() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 8,
+            damage_amount: 7,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -4371,7 +4371,7 @@ fn test_megasol_ignores_spdef_boost_from_rock_in_sand() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 68, // 46 normally
+                damage_amount: 67, // 46 normally
             }),
             Instruction::DecrementWeatherTurnsRemaining,
         ],
@@ -4527,7 +4527,7 @@ fn test_direclaw() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 34,
+                damage_amount: 33,
             })],
         },
         StateInstructions {
@@ -4537,7 +4537,7 @@ fn test_direclaw() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 34,
+                    damage_amount: 33,
                 }),
                 Instruction::ChangeStatus(ChangeStatusInstruction {
                     side_ref: SideReference::SideTwo,
@@ -4554,7 +4554,7 @@ fn test_direclaw() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 34,
+                    damage_amount: 33,
                 }),
                 Instruction::ChangeStatus(ChangeStatusInstruction {
                     side_ref: SideReference::SideTwo,
@@ -4576,7 +4576,7 @@ fn test_direclaw() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 34,
+                    damage_amount: 33,
                 }),
                 Instruction::ChangeStatus(ChangeStatusInstruction {
                     side_ref: SideReference::SideTwo,
@@ -4921,12 +4921,12 @@ fn test_ragepowder_does_not_affect_spread_move() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 24,
+                damage_amount: 25,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 24,
+                damage_amount: 25,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideOne,
@@ -5076,12 +5076,12 @@ fn test_protect_setting_volatile() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                 side_ref: SideReference::SideTwo,
@@ -5134,17 +5134,17 @@ fn test_consecutive_protect_chance_to_fail() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::ChangeVolatileStatusDuration(
                     ChangeVolatileStatusDurationInstruction {
@@ -5168,12 +5168,12 @@ fn test_consecutive_protect_chance_to_fail() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                     side_ref: SideReference::SideTwo,
@@ -5229,17 +5229,17 @@ fn test_consecutive_spikyshield_chance_to_fail() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::ChangeVolatileStatusDuration(
                     ChangeVolatileStatusDurationInstruction {
@@ -5263,12 +5263,12 @@ fn test_consecutive_spikyshield_chance_to_fail() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::RemoveVolatileStatus(RemoveVolatileStatusInstruction {
                     side_ref: SideReference::SideTwo,
@@ -5617,7 +5617,7 @@ fn test_wideguard_protection() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 27,
+                damage_amount: 28,
             }),
             Instruction::ChangeSideCondition(ChangeSideConditionInstruction {
                 side_ref: SideReference::SideTwo,
@@ -5919,7 +5919,7 @@ fn test_covertcloak_prevents_flinch() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P1,
-            damage_amount: 34,
+            damage_amount: 33,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -5963,7 +5963,7 @@ fn test_target_moving_first_prevents_flinch_branch() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 34,
+                damage_amount: 33,
             }),
         ],
     }];
@@ -6167,7 +6167,7 @@ fn test_tera_starstorm_targets_one_pkmn_if_not_terastallized() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 74, // more dmg because one target
+            damage_amount: 73, // more dmg because one target
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -6250,7 +6250,7 @@ fn test_tera_starstorm_without_terastallizing() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 74,
+            damage_amount: 73,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -6348,7 +6348,7 @@ fn test_water_move_when_terastallized() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 21,
+                damage_amount: 20,
             }),
         ],
     }];
@@ -6393,7 +6393,7 @@ fn test_larger_stellar_boost_when_move_type_is_in_original_types() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 34,
+                damage_amount: 33,
             }),
         ],
     }];
@@ -6597,7 +6597,7 @@ fn test_mid_turn_priority_change() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo, // grassy glide hits side_two last
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 24,
+                damage_amount: 23,
             }),
             Instruction::DecrementTerrainTurnsRemaining,
         ],
@@ -6931,12 +6931,12 @@ fn test_terapagos_terastal_formechange_with_starstorm() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 108,
+                damage_amount: 107,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 108,
+                damage_amount: 107,
             }),
         ],
     }];
@@ -7017,12 +7017,12 @@ fn test_tera_starstorm_stellar_does_more_damage_to_terastallized_target() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 216,
+                damage_amount: 214,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 108,
+                damage_amount: 107,
             }),
         ],
     }];
@@ -7529,7 +7529,7 @@ fn test_lowkick_max_power() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 99,
+            damage_amount: 98,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -7569,7 +7569,7 @@ fn test_lowkick_max_power_into_chople() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 51,
+                damage_amount: 49,
             }),
         ],
     }];
@@ -7601,7 +7601,7 @@ fn test_lowkick_min_power() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 18,
+            damage_amount: 17,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -7792,12 +7792,12 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
@@ -7813,12 +7813,12 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -7840,7 +7840,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -7851,7 +7851,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
@@ -7867,7 +7867,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
@@ -7883,7 +7883,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideTwo,
@@ -7899,7 +7899,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -7910,7 +7910,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -7932,7 +7932,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P0,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
                 Instruction::Boost(BoostInstruction {
                     side_ref: SideReference::SideOne,
@@ -7943,7 +7943,7 @@ fn test_muddywater_accuracy_lowers_opponents_chance_to_hit() {
                 Instruction::Damage(DamageInstruction {
                     side_ref: SideReference::SideOne,
                     pokemon_index: PokemonIndex::P1,
-                    damage_amount: 27,
+                    damage_amount: 28,
                 }),
             ],
         },
@@ -8177,7 +8177,7 @@ fn test_closecombat_with_whiteherb() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 99,
+                damage_amount: 98,
             }),
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideOne,
@@ -8431,7 +8431,7 @@ fn test_priority_bypasses_trickroom() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 35,
+                damage_amount: 34,
             }),
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideOne,
@@ -8859,7 +8859,7 @@ fn test_steely_spirit_boosts_ally_move() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 56,
+            damage_amount: 55,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -8891,7 +8891,7 @@ fn test_battery_damage_boost() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 22,
+            damage_amount: 21,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -8923,7 +8923,7 @@ fn test_powerspot_damage_boost() {
         instruction_list: vec![Instruction::Damage(DamageInstruction {
             side_ref: SideReference::SideTwo,
             pokemon_index: PokemonIndex::P0,
-            damage_amount: 22,
+            damage_amount: 21,
         })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
@@ -10297,7 +10297,7 @@ fn test_orderup_boost_with_commanded_pkmn() {
             Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P1,
-                damage_amount: 34,
+                damage_amount: 33,
             }),
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideOne,

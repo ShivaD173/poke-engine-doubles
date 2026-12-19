@@ -27,7 +27,7 @@ use crate::instruction::{DamageSubstituteInstruction, ToggleTerastallizedInstruc
 use crate::instruction::{FormeChangeInstruction, SetLastUsedMoveInstruction};
 use crate::instruction::{SetSecondMoveSwitchOutMoveInstruction, ToggleForceSwitchInstruction};
 
-use super::damage_calc::{calculate_damage, type_effectiveness_modifier, DamageRolls};
+use super::damage_calc::{damage_ranges, type_effectiveness_modifier, DamageRange};
 use super::items::{item_on_switch_in, Items};
 use super::state::{MoveChoice, PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{Choice, MoveCategory};
@@ -1131,26 +1131,50 @@ fn get_instructions_from_boosts(
     );
 }
 
-fn compare_health_with_damage_multiples(max_damage: i16, health: i16) -> (i16, i16) {
-    let max_damage_f32 = max_damage as f32;
-    let health_f32 = health as f32;
-
-    let mut total_less_than = 0;
-    let mut num_less_than = 0;
-    let mut num_greater_than = 0;
-    let increment = max_damage as f32 * 0.01;
-    let mut damage = max_damage_f32 * 0.85;
-    for _ in 0..16 {
-        if damage < health_f32 {
-            total_less_than += damage as i16;
-            num_less_than += 1;
-        } else if damage > health_f32 {
-            num_greater_than += 1;
-        }
-        damage += increment;
+// Collapse the rolls into a KO and a surviving branch. Keep duplicate rolls:
+// each random factor has probability 1/16, even when several round identically.
+fn damage_branches(
+    normal: DamageRange,
+    critical: DamageRange,
+    hp: i16,
+    crit_rate: f32,
+) -> (i16, i16, f32) {
+    if normal.roll(100) < hp && (crit_rate == 0.0 || critical.roll(100) < hp) {
+        return (
+            normal.mean(),
+            if crit_rate > 0.0 { critical.mean() } else { 0 },
+            crit_rate,
+        );
+    }
+    if normal.roll(85) >= hp && (crit_rate == 0.0 || critical.roll(85) >= hp) {
+        return (hp, 0, 0.0);
     }
 
-    (total_less_than / num_less_than, num_greater_than)
+    let mut survival_weight = 0.0;
+    let mut damage_sum = 0.0;
+    for (range, weight) in [(normal, 1.0 - crit_rate), (critical, crit_rate)] {
+        if weight == 0.0 {
+            continue;
+        }
+        let mut count = 0;
+        let mut subtotal = 0i32;
+        for roll in range.rolls() {
+            if roll < hp {
+                count += 1;
+                subtotal += i32::from(roll);
+            }
+        }
+        survival_weight += weight * count as f32;
+        damage_sum += weight * subtotal as f32;
+    }
+    if survival_weight == 0.0 {
+        return (hp, 0, 0.0);
+    }
+    (
+        (damage_sum / survival_weight) as i16,
+        hp,
+        1.0 - survival_weight / 16.0,
+    )
 }
 
 fn get_instructions_from_secondaries(
@@ -1343,7 +1367,7 @@ fn check_move_hit_or_miss(
     choice: &Choice,
     attacking_side_ref: SideReference,
     attacking_slot_ref: &SlotReference,
-    damage: Option<(i16, i16)>,
+    damage: Option<(DamageRange, DamageRange)>,
     incoming_instructions: &mut StateInstructions,
     frozen_instructions: &mut Vec<(StateInstructions, Vec<RemainingToMove>)>,
     remaining_to_move: &Vec<RemainingToMove>,
@@ -1370,7 +1394,7 @@ fn check_move_hit_or_miss(
         ))
     .min(1.0);
 
-    if Some((0, 0)) == damage {
+    if damage.is_some_and(|(normal, _)| normal.is_immune()) {
         percent_hit = 0.0;
     }
 
@@ -3237,14 +3261,13 @@ fn run_move(
         &target_slot,
         &mut incoming_instructions,
     );
-    let damage = calculate_damage(
+    let damage = damage_ranges(
         state,
         attacking_side,
         &attacking_slot,
         target_side,
         &target_slot,
         &choice,
-        DamageRolls::Max,
     );
     check_move_hit_or_miss(
         state,
@@ -3323,43 +3346,36 @@ fn run_move(
         }
     }
 
-    let (attacker_side, defender_side) = state.get_both_sides(attacking_side);
-    let attacker = attacker_side.get_active(&attacking_slot);
-    let defender_active = defender_side.get_active(&target_slot);
+    // A spread hit may target the attacker's partner.
+    let attacker = state
+        .get_side_immutable(attacking_side)
+        .get_active_immutable(&attacking_slot);
+    let defender_active = state
+        .get_side_immutable(target_side)
+        .get_active_immutable(&target_slot);
     let mut does_damage = false;
     let (mut branch_damage, mut regular_damage) = (0, 0);
     let mut branch_instructions: Option<StateInstructions> = None;
     let crit_rate = get_crit_rate(choice, attacker, defender_active);
-    if let Some((max_damage_dealt, max_crit_damage)) = damage {
+    if let Some((normal, critical)) = damage {
         does_damage = true;
-        let avg_damage_dealt = (max_damage_dealt as f32 * 0.925) as i16;
-        let min_damage_dealt = (max_damage_dealt as f32 * 0.85) as i16;
-        if branch_on_damage
-            && max_damage_dealt >= defender_active.hp
-            && min_damage_dealt < defender_active.hp
-        {
-            let (average_non_kill_damage, num_kill_rolls) =
-                compare_health_with_damage_multiples(max_damage_dealt, defender_active.hp);
-
-            // the chance of a branch is the chance of the roll killing + the chance of a crit
-            let branch_chance = ((1.0 - crit_rate) * (num_kill_rolls as f32 / 16.0)) + crit_rate;
-
-            let mut branch_ins = incoming_instructions.clone();
-            branch_ins.update_percentage(branch_chance);
-            branch_instructions = Some(branch_ins);
-            branch_damage = defender_active.hp;
-
-            incoming_instructions.update_percentage(1.0 - branch_chance);
-            regular_damage = average_non_kill_damage;
-        } else if branch_on_damage && max_damage_dealt < defender_active.hp && crit_rate > 0.0 {
-            let mut branch_ins = incoming_instructions.clone();
-            branch_ins.update_percentage(crit_rate);
-            branch_instructions = Some(branch_ins);
-            branch_damage = (max_crit_damage as f32 * 0.925) as i16;
-            incoming_instructions.update_percentage(1.0 - crit_rate);
-            regular_damage = (max_damage_dealt as f32 * 0.925) as i16;
+        if branch_on_damage {
+            let (regular, branch, chance) =
+                damage_branches(normal, critical, defender_active.hp, crit_rate);
+            regular_damage = regular;
+            if chance > 0.0 {
+                let mut branch_ins = incoming_instructions.clone();
+                branch_ins.update_percentage(chance);
+                branch_instructions = Some(branch_ins);
+                branch_damage = branch;
+                incoming_instructions.update_percentage(1.0 - chance);
+            }
         } else {
-            regular_damage = avg_damage_dealt;
+            regular_damage = if crit_rate == 1.0 {
+                critical.mean()
+            } else {
+                normal.mean()
+            };
         }
     }
 
@@ -5708,8 +5724,32 @@ pub fn calculate_damage_rolls(
     attacking_slot_ref: &SlotReference,
     target_side_ref: SideReference,
     target_slot_ref: &SlotReference,
+    choice: Choice,
+    defending_choice: &Choice,
+) -> Option<Vec<i16>> {
+    calculate_damage_rolls_for_hit(
+        state,
+        attacking_side_ref,
+        attacking_slot_ref,
+        target_side_ref,
+        target_slot_ref,
+        choice,
+        defending_choice,
+        None,
+    )
+}
+
+/// With a known critical-hit flag return all 16 rolls. None preserves the
+/// original [normal maximum, critical maximum] or single fixed damage API.
+pub fn calculate_damage_rolls_for_hit(
+    state: &mut State,
+    attacking_side_ref: SideReference,
+    attacking_slot_ref: &SlotReference,
+    target_side_ref: SideReference,
+    target_slot_ref: &SlotReference,
     mut choice: Choice,
     mut defending_choice: &Choice,
+    critical_hit: Option<bool>,
 ) -> Option<Vec<i16>> {
     let mut incoming_instructions = StateInstructions::default();
 
@@ -5741,50 +5781,49 @@ pub fn calculate_damage_rolls(
     let defender_active = state
         .get_side_immutable(target_side_ref)
         .get_active_immutable(target_slot_ref);
+    let fixed = |value| Some(vec![value; if critical_hit.is_some() { 16 } else { 1 }]);
     match choice.move_id {
         Choices::SEISMICTOSS => {
-            if type_effectiveness_modifier(&PokemonType::NORMAL, &defender_active) == 0.0 {
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0 {
                 return None;
             }
-            return Some(vec![attacker_active.level as i16]);
+            return fixed(attacker_active.level as i16);
         }
         Choices::NIGHTSHADE => {
-            if type_effectiveness_modifier(&PokemonType::GHOST, &defender_active) == 0.0 {
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0 {
                 return None;
             }
-            return Some(vec![attacker_active.level as i16]);
+            return fixed(attacker_active.level as i16);
         }
         Choices::FINALGAMBIT => {
-            if type_effectiveness_modifier(&PokemonType::GHOST, &defender_active) == 0.0 {
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0 {
                 return None;
             }
-            return Some(vec![attacker_active.hp]);
+            return fixed(attacker_active.hp);
         }
         Choices::ENDEAVOR => {
-            if type_effectiveness_modifier(&PokemonType::GHOST, &defender_active) == 0.0
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0
                 || defender_active.hp <= attacker_active.hp
             {
                 return None;
             }
-            return Some(vec![defender_active.hp - attacker_active.hp]);
+            return fixed(defender_active.hp - attacker_active.hp);
         }
         Choices::PAINSPLIT => {
-            if type_effectiveness_modifier(&PokemonType::GHOST, &defender_active) == 0.0
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0
                 || defender_active.hp <= attacker_active.hp
             {
                 return None;
             }
-            return Some(vec![
-                defender_active.hp - (attacker_active.hp + defender_active.hp) / 2,
-            ]);
+            return fixed(defender_active.hp - (attacker_active.hp + defender_active.hp) / 2);
         }
         Choices::SUPERFANG
-            if type_effectiveness_modifier(&PokemonType::NORMAL, &defender_active) == 0.0 =>
+            if type_effectiveness_modifier(&choice.move_type, defender_active) == 0.0 =>
         {
             return None;
         }
         Choices::SUPERFANG | Choices::NATURESMADNESS | Choices::RUINATION => {
-            return Some(vec![defender_active.hp / 2]);
+            return fixed((defender_active.hp / 2).max(1));
         }
         Choices::SUCKERPUNCH | Choices::THUNDERCLAP => {
             defending_choice = MOVES.get(&Choices::TACKLE).unwrap();
@@ -5829,22 +5868,19 @@ pub fn calculate_damage_rolls(
         choice = MOVES.get(&Choices::FUTURESIGHT)?.clone();
     }
 
-    let mut return_vec = Vec::with_capacity(16);
-    if let Some((damage, crit_damage)) = calculate_damage(
-        &state,
+    let (normal, critical) = damage_ranges(
+        state,
         attacking_side_ref,
         attacking_slot_ref,
         target_side_ref,
         target_slot_ref,
         &choice,
-        DamageRolls::Max,
-    ) {
-        return_vec.push(damage);
-        return_vec.push(crit_damage);
-        Some(return_vec)
-    } else {
-        None
-    }
+    )?;
+    Some(match critical_hit {
+        None => vec![normal.roll(100), critical.roll(100)],
+        Some(true) => critical.rolls().collect(),
+        Some(false) => normal.rolls().collect(),
+    })
 }
 
 pub fn calculate_both_damage_rolls(

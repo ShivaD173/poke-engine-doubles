@@ -135,17 +135,11 @@ calculation would not recover stages discarded by the client.
 Sources: [check_move_hit_or_miss](../src/genx/generate_instructions.rs),
 [client adapter](https://github.com/ShivaD173/foul-play-doubles/blob/main/fp/search/poke_engine_helpers.py).
 
-### 21 — Friendly-fire critical/KO branching can inspect the wrong Pokémon
+### 21 — Resolved friendly-fire critical and KO branching
 
-**Source finding.**
-
-For an ally hit by Earthquake or Surf, the damage calculation uses the actual
-ally, but `run_move`'s later critical-rate and KO-branch logic obtains the
-opposing side's corresponding slot via `get_both_sides(attacking_side)`.
-It can therefore use the wrong HP or critical-hit immunity when constructing
-chance branches. Regression tests must enable damage branching to expose it.
-
-Source: [run_move damage branching](../src/genx/generate_instructions.rs).
+Damage branching now checks the actual target's HP and critical-hit immunity,
+including the user's partner on spread moves. The Surf regression in
+[the spread tests](../tests/test_champions_spread.rs) covers an ally near KO range.
 
 ### 22 — Shell Bell heals per target instead of after the move
 

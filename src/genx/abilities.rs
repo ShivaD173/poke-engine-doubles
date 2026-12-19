@@ -2283,24 +2283,14 @@ pub fn ability_modify_attack_being_used(
             attacker_choice.base_power *= boost_amount;
         }
         Abilities::ADAPTABILITY => {
-            if attacking_pkmn.has_type(&attacker_choice.move_type) {
-                if attacking_pkmn.terastallized
-                    && attacker_choice.move_type == attacking_pkmn.tera_type
-                    && (attacking_pkmn.types.0 == attacker_choice.move_type
-                        || attacking_pkmn.types.1 == attacker_choice.move_type)
-                {
-                    attacker_choice.base_power *= 2.25 / 2.0;
-                } else {
-                    attacker_choice.base_power *= 2.0 / 1.5;
-                }
-            }
+            attacker_choice.adaptability = attacking_pkmn.has_type(&attacker_choice.move_type);
         }
         Abilities::LONGREACH => {
             attacker_choice.flags.contact = false;
         }
         Abilities::PUREPOWER => {
             if attacker_choice.category == MoveCategory::Physical {
-                attacker_choice.base_power *= 2.0;
+                attacker_choice.attack_modifier *= 2;
             }
         }
         Abilities::TINTEDLENS => {
@@ -2311,7 +2301,7 @@ pub fn ability_modify_attack_being_used(
                     .get_active_immutable(target_slot_ref),
             ) < 1.0
             {
-                attacker_choice.base_power *= 2.0;
+                attacker_choice.chain_damage_modifier(8192);
             }
         }
         Abilities::FLAREBOOST => {
@@ -2349,7 +2339,7 @@ pub fn ability_modify_attack_being_used(
         }
         Abilities::HUGEPOWER => {
             if attacker_choice.category == MoveCategory::Physical {
-                attacker_choice.base_power *= 2.0;
+                attacker_choice.attack_modifier *= 2;
             }
         }
         Abilities::SOLARPOWER => {
@@ -2531,15 +2521,11 @@ pub fn ability_modify_attack_being_used(
             }
         }
         Abilities::GUTS => {
-            if attacking_pkmn.status != PokemonStatus::NONE {
-                attacker_choice.base_power *= 1.5;
-
-                // not the right place to put this, but good enough
-                if attacking_pkmn.status == PokemonStatus::BURN
-                    && attacker_choice.category == MoveCategory::Physical
-                {
-                    attacker_choice.base_power *= 2.0;
-                }
+            if attacking_pkmn.status != PokemonStatus::NONE
+                && attacker_choice.category == MoveCategory::Physical
+            {
+                attacker_choice.guts = true;
+                attacker_choice.attack_modifier = attacker_choice.attack_modifier * 3 / 2;
             }
         }
         Abilities::SANDFORCE => {
@@ -2646,7 +2632,7 @@ pub fn ability_modify_attack_against(
             }
             Abilities::MULTISCALE => {
                 if target_pkmn.hp == target_pkmn.maxhp {
-                    attacker_choice.base_power /= 2.0;
+                    attacker_choice.chain_damage_modifier(2048);
                 }
             }
             Abilities::LIGHTNINGROD => {
@@ -2968,12 +2954,12 @@ pub fn ability_modify_attack_against(
             }
             Abilities::FILTER => {
                 if type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) > 1.0 {
-                    attacker_choice.base_power *= 0.75;
+                    attacker_choice.chain_damage_modifier(3072);
                 }
             }
             Abilities::FURCOAT => {
                 if attacker_choice.category == MoveCategory::Physical {
-                    attacker_choice.base_power *= 0.5;
+                    attacker_choice.defense_modifier *= 2;
                 }
             }
             Abilities::TANGLINGHAIR => {
@@ -3141,7 +3127,7 @@ pub fn ability_modify_attack_against(
             }
             Abilities::SOLIDROCK => {
                 if type_effectiveness_modifier(&attacker_choice.move_type, &target_pkmn) > 1.0 {
-                    attacker_choice.base_power *= 0.75;
+                    attacker_choice.chain_damage_modifier(3072);
                 }
             }
             Abilities::OVERCOAT => {
@@ -3221,6 +3207,6 @@ pub fn ability_modify_attack_against(
             && target_ally.ability == Abilities::FRIENDGUARD
             && (!neutralizing_gas_active || target_ally.item == Items::ABILITYSHIELD),
     ) {
-        attacker_choice.base_power *= 0.75;
+        attacker_choice.chain_damage_modifier(3072);
     }
 }

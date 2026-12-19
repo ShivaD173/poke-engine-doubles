@@ -533,6 +533,8 @@ def calculate_damage(
     target_slot: str,
     attacker_move: str,
     target_move: str,
+    *,
+    critical_hit: bool | None = None,
 ) -> List[int]:
     """
     Calculate damage rolls for a move.
@@ -544,6 +546,7 @@ def calculate_damage(
     :param target_slot: Which slot is the target ("a" or "b")
     :param attacker_move: The attacking move
     :param target_move: The target's move
-    :return: List of damage values
+    :param critical_hit: True for critical rolls, False for ordinary rolls.
+    :return: All 16 rolls in order when specified, otherwise the normal and critical maxima or one fixed value.
     """
     ...

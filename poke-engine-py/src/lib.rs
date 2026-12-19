@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use poke_engine::choices::{Choices, MoveCategory, MOVES};
 use poke_engine::engine::abilities::Abilities;
 use poke_engine::engine::generate_instructions::{
-    calculate_damage_rolls, generate_instructions_from_move_pair,
+    calculate_damage_rolls_for_hit, generate_instructions_from_move_pair,
 };
 use poke_engine::engine::items::Items;
 use poke_engine::engine::state::{
@@ -1230,6 +1230,7 @@ fn generate_instructions(
 }
 
 #[pyfunction]
+#[pyo3(signature=(py_state, attacking_side, attacking_slot, target_side, target_slot, attacker_move, target_move, *, critical_hit=None))]
 fn calculate_damage(
     py_state: PyState,
     attacking_side: String,
@@ -1238,6 +1239,7 @@ fn calculate_damage(
     target_slot: String,
     attacker_move: String,
     target_move: String,
+    critical_hit: Option<bool>,
 ) -> PyResult<Vec<i16>> {
     let mut state: State = py_state.into();
     let (mut s1_choice, mut s2_choice);
@@ -1276,7 +1278,7 @@ fn calculate_damage(
         s2_choice.category = MoveCategory::Switch
     }
 
-    let damage_rolls = calculate_damage_rolls(
+    let damage_rolls = calculate_damage_rolls_for_hit(
         &mut state,
         attacking_side_ref,
         &attacking_slot_ref,
@@ -1284,15 +1286,9 @@ fn calculate_damage(
         &target_slot_ref,
         s1_choice,
         &s2_choice,
+        critical_hit,
     );
-
-    let py_rolls;
-    match damage_rolls {
-        Some(rolls) => py_rolls = rolls,
-        None => py_rolls = vec![0, 0],
-    }
-
-    Ok(py_rolls)
+    Ok(damage_rolls.unwrap_or_else(|| vec![0; if critical_hit.is_some() { 16 } else { 2 }]))
 }
 
 #[pymodule]
