@@ -1,5 +1,7 @@
 use super::damage_calc::type_effectiveness_modifier;
-use super::generate_instructions::{add_remove_status_instructions, apply_boost_instructions};
+use super::generate_instructions::{
+    add_remove_status_instructions, apply_boost_instructions, apply_single_boost, mirror_herb,
+};
 use super::items::{get_choice_move_disable_instructions, Items};
 use super::state::{PokemonVolatileStatus, Terrain, Weather};
 use crate::choices::{
@@ -319,6 +321,8 @@ define_enum_with_from_str! {
         EMBODYASPECTTEAL,
         ANGERSHELL,
         BEADSOFRUIN,
+        SPECIALORDER,
+        AURAGUARD,
         COMMANDER,
         COSTAR,
         CUDCHEW,
@@ -425,6 +429,7 @@ fn mold_breaker_ignores(ability: &Abilities) -> bool {
         | Abilities::AROMAVEIL
         | Abilities::BULLETPROOF
         | Abilities::FLOWERVEIL
+        | Abilities::AURAGUARD
         | Abilities::FURCOAT
         | Abilities::OVERCOAT
         | Abilities::SWEETVEIL
@@ -451,6 +456,17 @@ pub fn commander_activating(
     instructions: &mut StateInstructions,
 ) {
     let side = state.get_side(attacking_side_ref);
+    if !matches!(
+        side.get_active_immutable(commander_slot_ref).id,
+        PokemonName::TATSUGIRI | PokemonName::TATSUGIRIDROOPY | PokemonName::TATSUGIRISTRETCHY
+    ) || side.get_active_immutable(commander_slot_ref).hp == 0
+        || side
+            .get_active_immutable(&commander_slot_ref.get_other_slot())
+            .hp
+            == 0
+    {
+        return;
+    }
     let (commander_slot, commanded_slot) = side.get_both_slots(commander_slot_ref);
     if commander_slot
         .volatile_statuses
@@ -486,6 +502,7 @@ pub fn commander_activating(
             },
         ));
 
+    let start = instructions.instruction_list.len();
     for boost in [
         PokemonBoostableStat::Attack,
         PokemonBoostableStat::Defense,
@@ -494,7 +511,7 @@ pub fn commander_activating(
         PokemonBoostableStat::Speed,
     ] {
         let (side, other_side) = state.get_both_sides(attacking_side_ref);
-        apply_boost_instructions(
+        apply_single_boost(
             side,
             other_side,
             &boost,
@@ -506,6 +523,8 @@ pub fn commander_activating(
             instructions,
         );
     }
+    let (side, other) = state.get_both_sides(attacking_side_ref);
+    mirror_herb(side, other, attacking_side_ref, start, instructions);
 }
 
 fn protosynthesus_or_quarkdrive_on_switch_in(
@@ -1642,6 +1661,54 @@ pub fn ability_on_switch_in(
         }
 
         match active_pkmn.ability {
+            Abilities::COSTAR => {
+                if attacking_side
+                    .get_active_immutable(&slot_ref.get_other_slot())
+                    .hp
+                    == 0
+                {
+                    return;
+                }
+                for stat in [
+                    PokemonBoostableStat::Attack,
+                    PokemonBoostableStat::Defense,
+                    PokemonBoostableStat::SpecialAttack,
+                    PokemonBoostableStat::SpecialDefense,
+                    PokemonBoostableStat::Speed,
+                    PokemonBoostableStat::Accuracy,
+                    PokemonBoostableStat::Evasion,
+                ] {
+                    let delta = attacking_side
+                        .get_boost_from_boost_enum(&slot_ref.get_other_slot(), &stat)
+                        - attacking_side.get_boost_from_boost_enum(slot_ref, &stat);
+                    if delta != 0 {
+                        apply_single_boost(
+                            attacking_side,
+                            other_side,
+                            &stat,
+                            &delta,
+                            side_ref,
+                            side_ref,
+                            slot_ref,
+                            *slot_ref,
+                            instructions,
+                        );
+                    }
+                }
+            }
+            Abilities::SPECIALORDER => {
+                apply_boost_instructions(
+                    attacking_side,
+                    other_side,
+                    &PokemonBoostableStat::SpecialAttack,
+                    &1,
+                    side_ref,
+                    side_ref,
+                    slot_ref,
+                    *slot_ref,
+                    instructions,
+                );
+            }
             Abilities::COMMANDER => {
                 let active_pkmn_ally = state
                     .get_side(side_ref)
@@ -3029,6 +3096,9 @@ pub fn ability_modify_attack_against(
                 } else if attacker_choice.move_type == PokemonType::FIRE {
                     attacker_choice.base_power *= 1.25;
                 }
+            }
+            Abilities::AURAGUARD if attacker_choice.flags.contact => {
+                attacker_choice.base_power *= 0.5;
             }
             Abilities::FLUFFY => {
                 if attacker_choice.flags.contact {

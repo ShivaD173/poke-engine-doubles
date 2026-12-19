@@ -2015,7 +2015,7 @@ fn test_increased_crit_move() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 44,
+                damage_amount: if cfg!(feature = "mega") { 50 } else { 44 },
             })],
         },
         StateInstructions {
@@ -2024,7 +2024,7 @@ fn test_increased_crit_move() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 66,
+                damage_amount: if cfg!(feature = "mega") { 76 } else { 66 },
             })],
         },
     ];
@@ -2065,7 +2065,7 @@ fn test_increased_crit_move_with_scope_lens() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 44,
+                damage_amount: if cfg!(feature = "mega") { 50 } else { 44 },
             })],
         },
         StateInstructions {
@@ -2074,7 +2074,7 @@ fn test_increased_crit_move_with_scope_lens() {
             instruction_list: vec![Instruction::Damage(DamageInstruction {
                 side_ref: SideReference::SideTwo,
                 pokemon_index: PokemonIndex::P0,
-                damage_amount: 66,
+                damage_amount: if cfg!(feature = "mega") { 76 } else { 66 },
             })],
         },
     ];
@@ -7316,6 +7316,12 @@ fn test_intimidate_with_mirrorherb_into_defiant() {
                 stat: PokemonBoostableStat::Attack,
                 amount: 2, // mirror herb triggers
             }),
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                pokemon_index: PokemonIndex::P2,
+                current_item: Items::MIRRORHERB,
+                new_item: Items::NONE,
+            }),
             Instruction::Boost(BoostInstruction {
                 side_ref: SideReference::SideTwo,
                 slot_ref: SlotReference::SlotB,
@@ -7451,6 +7457,12 @@ fn test_mirrorherb_does_not_overboost() {
                 slot_ref: SlotReference::SlotA,
                 stat: PokemonBoostableStat::Attack,
                 amount: 1,
+            }),
+            Instruction::ChangeItem(ChangeItemInstruction {
+                side_ref: SideReference::SideOne,
+                pokemon_index: PokemonIndex::P0,
+                current_item: Items::MIRRORHERB,
+                new_item: Items::NONE,
             }),
         ],
     }];
@@ -9708,6 +9720,59 @@ fn test_switching_in_with_hospitality_heals_ally_without_overhealing() {
 }
 
 #[test]
+fn test_tatsugiri_special_order_on_mega_evolution_and_reentry() {
+    use PokemonName::*;
+    for (base, mega) in [
+        (TATSUGIRI, TATSUGIRICURLYMEGA),
+        (TATSUGIRIDROOPY, TATSUGIRIDROOPYMEGA),
+        (TATSUGIRISTRETCHY, TATSUGIRISTRETCHYMEGA),
+    ] {
+        let mut state = State::default();
+        let lead = &mut state.sides[0].pokemon.pkmn[0];
+        lead.id = base;
+        lead.ability = Abilities::COMMANDER;
+        lead.item = Items::TATSUGIRINITE;
+        lead.replace_move(PokemonMoveIndex::M0, Choices::PROTECT);
+        let before = state.serialize();
+        let mut history = Vec::new();
+        for (choice, boost) in [
+            (
+                MoveChoice::MoveMega(
+                    SlotReference::SlotA,
+                    SideReference::SideOne,
+                    PokemonMoveIndex::M0,
+                ),
+                1,
+            ),
+            (MoveChoice::Switch(PokemonIndex::P2), 0),
+            (MoveChoice::Switch(PokemonIndex::P0), 1),
+        ] {
+            let branches = generate_instructions_with_state_assertion(
+                &mut state,
+                &choice,
+                &MoveChoice::None,
+                &MoveChoice::None,
+                &MoveChoice::None,
+                false,
+            );
+            assert_eq!(branches.len(), 1);
+            let instructions = &branches[0].instruction_list;
+            state.apply_instructions(instructions);
+            let tatsugiri = &state.sides[0].pokemon.pkmn[0];
+            assert_eq!(tatsugiri.id, mega);
+            assert!(tatsugiri.mega_evolved);
+            assert_eq!(tatsugiri.ability, Abilities::SPECIALORDER);
+            assert_eq!(state.sides[0].slot_a.special_attack_boost, boost);
+            history.push(instructions.clone());
+        }
+        for instructions in history.iter().rev() {
+            state.reverse_instructions(instructions);
+        }
+        assert_eq!(state.serialize(), before);
+    }
+}
+
+#[test]
 fn test_commander_switch_in_when_dondozo_is_on_the_field() {
     let mut state = State::default();
     state.sides[0].pokemon.pkmn[0].id = PokemonName::DONDOZO;
@@ -9889,6 +9954,7 @@ fn test_commander_switch_in_when_one_stat_cannot_be_boosted_twice() {
 #[test]
 fn test_dondozo_switch_in_when_tatsugiri_is_on_the_field() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[0].id = PokemonName::TATSUGIRI;
     state.sides[0].pokemon.pkmn[0].ability = Abilities::COMMANDER;
     state.sides[0].pokemon.pkmn[2].id = PokemonName::DONDOZO;
 
@@ -9992,6 +10058,7 @@ fn test_neutralizinggas_prevents_commander_when_dondozo_switches_in() {
 #[test]
 fn test_neutralizinggas_nullified_by_abilityshield_for_commander() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[0].id = PokemonName::TATSUGIRI;
     state.sides[0].pokemon.pkmn[0].ability = Abilities::COMMANDER;
     state.sides[0].pokemon.pkmn[0].item = Items::ABILITYSHIELD;
     state.sides[0].pokemon.pkmn[2].id = PokemonName::DONDOZO;
@@ -10064,8 +10131,9 @@ fn test_neutralizinggas_nullified_by_abilityshield_for_commander() {
 }
 
 #[test]
-fn test_move_executed_on_commanding_fails() {
+fn test_move_targeting_commanding_redirects_to_partner() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[0].id = PokemonName::TATSUGIRI;
     state.sides[0].pokemon.pkmn[0].ability = Abilities::COMMANDER;
     state.sides[0]
         .slot_a
@@ -10090,7 +10158,11 @@ fn test_move_executed_on_commanding_fails() {
     let expected_instructions = vec![StateInstructions {
         end_of_turn_triggered: true,
         percentage: 100.0,
-        instruction_list: vec![],
+        instruction_list: vec![Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P1,
+            damage_amount: 25,
+        })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }
@@ -10098,6 +10170,7 @@ fn test_move_executed_on_commanding_fails() {
 #[test]
 fn test_commanding_pokemon_cannot_use_move() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[0].id = PokemonName::TATSUGIRI;
     state.sides[0].pokemon.pkmn[0].ability = Abilities::COMMANDER;
     state.sides[0]
         .slot_a
@@ -10129,7 +10202,11 @@ fn test_commanding_pokemon_cannot_use_move() {
     let expected_instructions = vec![StateInstructions {
         end_of_turn_triggered: true,
         percentage: 100.0,
-        instruction_list: vec![],
+        instruction_list: vec![Instruction::Damage(DamageInstruction {
+            side_ref: SideReference::SideOne,
+            pokemon_index: PokemonIndex::P1,
+            damage_amount: 25,
+        })],
     }];
     assert_eq!(expected_instructions, vec_of_instructions);
 }

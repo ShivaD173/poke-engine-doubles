@@ -902,6 +902,91 @@ pub fn apply_boost_instructions(
     stat: &PokemonBoostableStat,
     boost: &i8,
     attacking_side_ref: SideReference,
+    target_side_ref: SideReference,
+    attacking_slot_ref: &SlotReference,
+    target_slot_ref: SlotReference,
+    instructions: &mut StateInstructions,
+) -> bool {
+    let start = instructions.instruction_list.len();
+    let applied = apply_single_boost(
+        target_side,
+        other_side,
+        stat,
+        boost,
+        attacking_side_ref,
+        target_side_ref,
+        attacking_slot_ref,
+        target_slot_ref,
+        instructions,
+    );
+    if applied {
+        mirror_herb(
+            target_side,
+            other_side,
+            target_side_ref,
+            start,
+            instructions,
+        );
+    }
+    applied
+}
+
+// Copy actual positive stages from one complete effect, including Commander
+// and multi-stat moves. Consume the herb once and never mirror the copy.
+pub fn mirror_herb(
+    boosted: &mut Side,
+    opposing: &mut Side,
+    boosted_ref: SideReference,
+    start: usize,
+    instructions: &mut StateInstructions,
+) {
+    let end = instructions.instruction_list.len();
+    for slot in [SlotReference::SlotA, SlotReference::SlotB] {
+        let (holder, index) = opposing.get_active_with_index(&slot);
+        if holder.item != Items::MIRRORHERB || holder.hp == 0 {
+            continue;
+        }
+        let mut activated = false;
+        for i in start..end {
+            if let Instruction::Boost(b) = &instructions.instruction_list[i] {
+                if b.amount <= 0 || b.side_ref != boosted_ref {
+                    continue;
+                }
+                let (stat, amount) = (b.stat, b.amount);
+                let side = boosted_ref.get_other_side();
+                activated |= apply_single_boost(
+                    opposing,
+                    boosted,
+                    &stat,
+                    &amount,
+                    side,
+                    side,
+                    &slot,
+                    slot,
+                    instructions,
+                );
+            }
+        }
+        if activated {
+            opposing.get_active(&slot).item = Items::NONE;
+            instructions
+                .instruction_list
+                .push(Instruction::ChangeItem(ChangeItemInstruction {
+                    side_ref: boosted_ref.get_other_side(),
+                    pokemon_index: index,
+                    current_item: Items::MIRRORHERB,
+                    new_item: Items::NONE,
+                }));
+        }
+    }
+}
+
+pub fn apply_single_boost(
+    target_side: &mut Side,
+    other_side: &mut Side,
+    stat: &PokemonBoostableStat,
+    boost: &i8,
+    attacking_side_ref: SideReference,
     mut target_side_ref: SideReference,
     attacking_slot_ref: &SlotReference,
     mut target_slot_ref: SlotReference,
@@ -914,7 +999,7 @@ pub fn apply_boost_instructions(
     let target_pkmn = target_side.get_active_immutable(&target_slot_ref);
     let target_pkmn_ability = target_pkmn.ability;
 
-    let (target_side_obj, other_side_obj) = if target_pkmn_ability == Abilities::MIRRORARMOR
+    let (target_side_obj, _other_side_obj) = if target_pkmn_ability == Abilities::MIRRORARMOR
         && boost < &0
         && attacking_side_ref != target_side_ref
     {
@@ -939,7 +1024,6 @@ pub fn apply_boost_instructions(
         }
         boost_amount = get_boost_amount(target_side_obj, &target_slot_ref, &stat, boost_amount);
         let target_slot = target_side_obj.get_slot(&target_slot_ref);
-        let mut stat_positively_boosted = false;
         if boost_amount != 0 {
             boost_was_applied = true;
             match stat {
@@ -964,10 +1048,6 @@ pub fn apply_boost_instructions(
                     amount: boost_amount,
                 }));
 
-            if boost_amount > 0 {
-                stat_positively_boosted = true;
-            }
-
             if boost_amount < 0
                 && target_pkmn_ability == Abilities::DEFIANT
                 && attacking_side_ref != target_side_ref
@@ -983,7 +1063,6 @@ pub fn apply_boost_instructions(
                         amount: defiant_boost_amount,
                     }));
                 target_slot.attack_boost += defiant_boost_amount;
-                stat_positively_boosted = true;
             } else if boost_amount < 0
                 && target_pkmn_ability == Abilities::COMPETITIVE
                 && attacking_side_ref != target_side_ref
@@ -999,29 +1078,6 @@ pub fn apply_boost_instructions(
                         amount: competitive_boost_amount,
                     }));
                 target_slot.special_attack_boost += competitive_boost_amount;
-                stat_positively_boosted = true;
-            }
-            if stat_positively_boosted {
-                for slot_ref in [SlotReference::SlotA, SlotReference::SlotB] {
-                    let slot_active_item = other_side_obj.get_active_immutable(&slot_ref).item;
-                    let mirror_herb_boost_slot = other_side_obj.get_slot(&slot_ref);
-                    if slot_active_item != Items::MIRRORHERB
-                        || mirror_herb_boost_slot.attack_boost == 6
-                    {
-                        continue;
-                    }
-                    let mirrorherb_boost_amount =
-                        cmp::min(6 - mirror_herb_boost_slot.attack_boost, 2);
-                    instructions
-                        .instruction_list
-                        .push(Instruction::Boost(BoostInstruction {
-                            side_ref: target_side_ref.get_other_side(),
-                            slot_ref,
-                            stat: PokemonBoostableStat::Attack,
-                            amount: mirrorherb_boost_amount,
-                        }));
-                    mirror_herb_boost_slot.attack_boost += mirrorherb_boost_amount;
-                }
             }
         }
     }
@@ -1049,10 +1105,11 @@ fn get_instructions_from_boosts(
             target_slot_ref = *attacking_slot_reference;
         }
     }
+    let start = incoming_instructions.instruction_list.len();
     let boostable_stats = boosts.boosts.get_as_pokemon_boostable();
     for (pkmn_boostable_stat, boost) in boostable_stats.iter().filter(|(_, b)| b != &0) {
         let (side, other_side) = state.get_both_sides(target_side_ref);
-        apply_boost_instructions(
+        apply_single_boost(
             side,
             other_side,
             pkmn_boostable_stat,
@@ -1064,6 +1121,14 @@ fn get_instructions_from_boosts(
             incoming_instructions,
         );
     }
+    let (side, other_side) = state.get_both_sides(target_side_ref);
+    mirror_herb(
+        side,
+        other_side,
+        target_side_ref,
+        start,
+        incoming_instructions,
+    );
 }
 
 fn compare_health_with_damage_multiples(max_damage: i16, health: i16) -> (i16, i16) {
@@ -1615,18 +1680,20 @@ fn generate_instructions_from_damage(
 
     if percent_hit > 0.0 {
         let should_use_damage_dealt = state.use_damage_dealt;
-        let attacker_has_infiltrator = state
-            .get_side_immutable(attacking_side_ref)
-            .get_active_immutable(attacking_slot_ref)
-            .ability
-            == Abilities::INFILTRATOR;
+        let bypass_substitute = matches!(
+            state
+                .get_side_immutable(attacking_side_ref)
+                .get_active_immutable(attacking_slot_ref)
+                .ability,
+            Abilities::INFILTRATOR | Abilities::STALWART
+        );
         let defending_slot = state.get_side(target_side_ref).get_slot(target_slot_ref);
         let defending_active_index = defending_slot.active_index;
         let defender_has_substitute = defending_slot
             .volatile_statuses
             .contains(&PokemonVolatileStatus::SUBSTITUTE);
         let mut damage_dealt;
-        if defender_has_substitute && !choice.flags.sound && attacker_has_infiltrator {
+        if defender_has_substitute && !choice.flags.sound && !bypass_substitute {
             damage_dealt = cmp::min(calculated_damage, defending_slot.substitute_health);
             let substitute_damage_dealt = cmp::min(calculated_damage, damage_dealt);
             let substitute_instruction =
@@ -2530,20 +2597,19 @@ pub fn generate_instructions_from_move(
     let other_side = state.get_side_immutable(attacking_side.get_other_side());
     let mut target_count = [SlotReference::SlotA, SlotReference::SlotB]
         .iter()
-        .filter(|slot| other_side.get_active_immutable(slot).hp > 0)
+        .filter(|slot| other_side.targetable(slot))
         .count();
     if original_choice.move_choice_target == MoveChoiceTarget::AllOther
         && state
             .get_side_immutable(attacking_side)
-            .get_active_immutable(&attacking_slot.get_other_slot())
-            .hp
-            > 0
+            .targetable(&attacking_slot.get_other_slot())
     {
         target_count += 1;
     }
     let neutralizing_gas = state.neutralizing_gas_is_active();
     let targets: Vec<_> = choices
         .into_iter()
+        .filter(|(_, side, slot)| !is_spread || state.get_side_immutable(*side).targetable(slot))
         .map(|(index, side_ref, slot_ref)| {
             let partner = state
                 .get_side_immutable(side_ref)
@@ -2972,12 +3038,7 @@ fn run_move(
         let attacker_partner = state
             .get_side_immutable(attacking_side)
             .get_active_immutable(&attacking_slot.get_other_slot());
-        let target = state
-            .get_side_immutable(target_side)
-            .get_active_immutable(&target_slot);
-        let _target_partner = state
-            .get_side_immutable(target_side)
-            .get_active_immutable(&target_slot.get_other_slot());
+        let defenders = state.get_side_immutable(target_side);
         let target_partner_slot = state
             .get_side_immutable(target_side)
             .get_slot_immutable(&target_slot.get_other_slot());
@@ -2988,34 +3049,35 @@ fn run_move(
             .get_side_immutable(attacking_side.get_other_side())
             .get_active_immutable(&SlotReference::SlotB);
 
-        let target_partner_alive = _target_partner.hp > 0;
-
-        // redirect move if target has fainted and you are targeting the other side
-        if target_side != attacking_side
-            && (target.hp == 0
+        let tracks_target = matches!(
+            attacker.ability,
+            Abilities::STALWART | Abilities::PROPELLERTAIL
+        );
+        let redirected = !tracks_target
+            && (target_partner_slot
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::FOLLOWME)
                 || (target_partner_slot
                     .volatile_statuses
                     .contains(&PokemonVolatileStatus::RAGEPOWDER)
-                    && !attacker.immune_to_rage_powder_redirection()
-                    && target_partner_alive)
-                || (target_partner_alive
-                    && target_partner_slot
-                        .volatile_statuses
-                        .contains(&PokemonVolatileStatus::FOLLOWME)))
+                    && !attacker.immune_to_rage_powder_redirection()));
+        if target_side != attacking_side
+            && defenders.targetable(&target_slot.get_other_slot())
+            && (!defenders.targetable(&target_slot) || redirected)
         {
             target_slot = target_slot.get_other_slot();
         }
-
-        // redirect if something is forcing the redirect
-        if attacker_partner.redirects_move_to_self(choice) {
-            target_side = attacking_side;
-            target_slot = attacking_slot.get_other_slot();
-        } else if other_side_a.redirects_move_to_self(choice) {
-            target_side = attacking_side.get_other_side();
-            target_slot = SlotReference::SlotA
-        } else if other_side_b.redirects_move_to_self(choice) {
-            target_side = attacking_side.get_other_side();
-            target_slot = SlotReference::SlotB
+        if !tracks_target {
+            if attacker_partner.redirects_move_to_self(choice) {
+                target_side = attacking_side;
+                target_slot = attacking_slot.get_other_slot();
+            } else if other_side_a.redirects_move_to_self(choice) {
+                target_side = attacking_side.get_other_side();
+                target_slot = SlotReference::SlotA
+            } else if other_side_b.redirects_move_to_self(choice) {
+                target_side = attacking_side.get_other_side();
+                target_slot = SlotReference::SlotB
+            }
         }
     }
 
@@ -5751,14 +5813,12 @@ pub fn calculate_damage_rolls(
         let foes = state.get_side_immutable(attacking_side_ref.get_other_side());
         let mut targets = [SlotReference::SlotA, SlotReference::SlotB]
             .iter()
-            .filter(|slot| foes.get_active_immutable(slot).hp > 0)
+            .filter(|slot| foes.targetable(slot))
             .count();
         if choice.move_choice_target == MoveChoiceTarget::AllOther
             && state
                 .get_side_immutable(attacking_side_ref)
-                .get_active_immutable(&attacking_slot_ref.get_other_slot())
-                .hp
-                > 0
+                .targetable(&attacking_slot_ref.get_other_slot())
         {
             targets += 1;
         }

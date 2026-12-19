@@ -1291,6 +1291,9 @@ impl Pokemon {
     }
 
     pub fn item_is_permanent(&self) -> bool {
+        if self.id.mega_evolve_target(self.item).is_some() || self.mega_evolved {
+            return true;
+        }
         match self.item {
             Items::LUSTROUSGLOBE => self.id == PokemonName::PALKIAORIGIN,
             Items::GRISEOUSCORE => self.id == PokemonName::GIRATINAORIGIN,
@@ -1681,6 +1684,14 @@ impl Side {
         }
     }
 
+    pub fn targetable(&self, slot: &SlotReference) -> bool {
+        self.get_active_immutable(slot).hp > 0
+            && !self
+                .get_slot_immutable(slot)
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::COMMANDING)
+    }
+
     pub fn trapped(
         &self,
         slot: &SideSlot,
@@ -1690,7 +1701,10 @@ impl Side {
         let active_pkmn = &self.pokemon.pkmn[slot.active_index as usize];
         if slot
             .volatile_statuses
-            .contains(&PokemonVolatileStatus::LOCKEDMOVE)
+            .contains(&PokemonVolatileStatus::COMMANDED)
+            || slot
+                .volatile_statuses
+                .contains(&PokemonVolatileStatus::LOCKEDMOVE)
         {
             return true;
         }

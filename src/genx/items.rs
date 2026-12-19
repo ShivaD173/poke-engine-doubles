@@ -16,7 +16,7 @@ use crate::state::{
 use std::cmp;
 
 define_enum_with_from_str! {
-    #[repr(u8)]
+    #[repr(u16)]
     #[derive(Debug, PartialEq, Clone, Copy)]
     Items {
         NONE,
@@ -255,6 +255,13 @@ define_enum_with_from_str! {
         DRAMPANITE,
         CHIMECHITE,
         CHANDELURITE,
+        ABSOLITEZ,
+        GARCHOMPITEZ,
+        LUCARIONITEZ,
+        HEATRANITE,
+        GOLISOPITE,
+        TATSUGIRINITE,
+        BAXCALIBRITE,
         STARAPTITE,
         SCOLIPITE,
         SCRAFTINITE,
@@ -266,6 +273,31 @@ define_enum_with_from_str! {
         FALINKSITE,
         RAICHUNITEX,
         RAICHUNITEY,
+        // Preserve other Champions items in the model observation even where
+        // the simulator has no item-specific effect handler yet.
+        ASPEARBERRY,
+        BIGROOT,
+        BINDINGBAND,
+        BRIGHTPOWDER,
+        CHERIBERRY,
+        DAMPROCK,
+        EJECTBUTTON,
+        FOCUSBAND,
+        HEATROCK,
+        ICYROCK,
+        KINGSROCK,
+        LEEK,
+        LEPPABERRY,
+        MENTALHERB,
+        METRONOME,
+        ORANBERRY,
+        PECHABERRY,
+        PERSIMBERRY,
+        QUICKCLAW,
+        RAWSTBERRY,
+        REDCARD,
+        SMOOTHROCK,
+        ZOOMLENS,
     },
     default = UNKNOWNITEM
 }

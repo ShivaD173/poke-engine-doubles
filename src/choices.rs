@@ -5116,7 +5116,7 @@ lazy_static! {
             Choices::FROSTBREATH,
             Choice {
                 move_id: Choices::FROSTBREATH,
-                accuracy: 90.0,
+                accuracy: if cfg!(feature = "mega") { 100.0 } else { 90.0 },
                 base_power: 60.0,
                 category: MoveCategory::Special,
                 move_type: PokemonType::ICE,
@@ -8453,7 +8453,7 @@ lazy_static! {
             Choices::METALSOUND,
             Choice {
                 move_id: Choices::METALSOUND,
-                accuracy: 85.0,
+                accuracy: if cfg!(feature = "mega") { 100.0 } else { 85.0 },
                 move_type: PokemonType::STEEL,
                 flags: Flags {
                     protect: true,
@@ -8479,7 +8479,7 @@ lazy_static! {
             Choices::METEORASSAULT,
             Choice {
                 move_id: Choices::METEORASSAULT,
-                base_power: 150.0,
+                base_power: if cfg!(feature = "mega") { 170.0 } else { 150.0 },
                 category: MoveCategory::Physical,
                 move_type: PokemonType::FIGHTING,
                 flags: Flags {
@@ -11190,7 +11190,7 @@ lazy_static! {
             Choice {
                 move_id: Choices::ROCKSLIDE,
                 move_choice_target: MoveChoiceTarget::AllFoes,
-                accuracy: 90.0,
+                accuracy: if cfg!(feature = "mega") { 95.0 } else { 90.0 },
                 base_power: 75.0,
                 category: MoveCategory::Physical,
                 move_type: PokemonType::ROCK,
@@ -11199,7 +11199,7 @@ lazy_static! {
                     ..Default::default()
                 },
                 secondaries: Some(vec![Secondary {
-                    chance: 30.0,
+                    chance: if cfg!(feature = "mega") { 20.0 } else { 30.0 },
                     target: MoveTarget::Target,
                     effect: Effect::VolatileStatus(PokemonVolatileStatus::FLINCH),
                 }]),
@@ -11673,7 +11673,7 @@ lazy_static! {
             Choices::SCREECH,
             Choice {
                 move_id: Choices::SCREECH,
-                accuracy: 85.0,
+                accuracy: if cfg!(feature = "mega") { 100.0 } else { 85.0 },
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                     protect: true,
@@ -12423,7 +12423,7 @@ lazy_static! {
             Choices::SLASH,
             Choice {
                 move_id: Choices::SLASH,
-                base_power: 70.0,
+                base_power: if cfg!(feature = "mega") { 80.0 } else { 70.0 },
                 category: MoveCategory::Physical,
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
@@ -13272,7 +13272,7 @@ lazy_static! {
             Choices::STEELWING,
             Choice {
                 move_id: Choices::STEELWING,
-                accuracy: 90.0,
+                accuracy: if cfg!(feature = "mega") { 100.0 } else { 90.0 },
                 base_power: 70.0,
                 category: MoveCategory::Physical,
                 move_type: PokemonType::STEEL,
@@ -13766,7 +13766,7 @@ lazy_static! {
             Choices::SWAGGER,
             Choice {
                 move_id: Choices::SWAGGER,
-                accuracy: 90.0,
+                accuracy: if cfg!(feature = "mega") { 85.0 } else { 90.0 },
                 move_type: PokemonType::NORMAL,
                 flags: Flags {
                         protect: true,
