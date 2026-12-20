@@ -97,6 +97,8 @@ fn set_moves_on_pkmn_and_call_generate_instructions(
 #[test]
 fn test_all_participants_using_tackle_on_a_separate_target() {
     let mut state = State::default();
+    state.sides[1].pokemon.pkmn[0].speed = 100;
+    state.sides[1].pokemon.pkmn[1].speed = 100;
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
         &mut state,
         TestMoveChoice {
@@ -132,33 +134,31 @@ fn test_all_participants_using_tackle_on_a_separate_target() {
             ),
         },
     );
-    let expected_instructions = vec![StateInstructions {
-        end_of_turn_triggered: true,
-        percentage: 100.0,
-        instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                pokemon_index: PokemonIndex::P1,
-                damage_amount: 25,
-            }),
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                pokemon_index: PokemonIndex::P0,
-                damage_amount: 25,
-            }),
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                pokemon_index: PokemonIndex::P1,
-                damage_amount: 25,
-            }),
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                pokemon_index: PokemonIndex::P0,
-                damage_amount: 25,
-            }),
-        ],
-    }];
-    assert_eq!(expected_instructions, vec_of_instructions);
+    // Every one of the four equally fast attackers hits a different target.
+    // All 24 orders must survive the usual cap on low-probability outcomes.
+    let mut orders = std::collections::HashSet::new();
+    for branch in vec_of_instructions {
+        assert!(branch.end_of_turn_triggered);
+        assert!((branch.percentage - 100.0 / 24.0).abs() < 0.001);
+        let order: Vec<_> = branch
+            .instruction_list
+            .iter()
+            .map(|inst| {
+                let Instruction::Damage(hit) = inst else {
+                    panic!("expected damage")
+                };
+                assert_eq!(hit.damage_amount, 25);
+                (hit.side_ref, hit.pokemon_index)
+            })
+            .collect();
+        assert_eq!(order.len(), 4);
+        assert_eq!(
+            order.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
+        assert!(orders.insert(order));
+    }
+    assert_eq!(orders.len(), 24);
 }
 
 #[test]
@@ -4159,6 +4159,7 @@ fn test_electroshot_with_powerherb() {
 #[test]
 fn test_rockhead_no_recoil() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[1].speed = 110; // Slot B acts first.
     state.sides[0].pokemon.pkmn[0].ability = Abilities::ROCKHEAD;
 
     let vec_of_instructions = set_moves_on_pkmn_and_call_generate_instructions(
@@ -5849,6 +5850,7 @@ fn test_pollenpuff_cannot_heal_ally_when_protected() {
 #[test]
 fn test_floral_healing_own_side_and_other_side() {
     let mut state = State::default();
+    state.sides[0].pokemon.pkmn[1].speed = 110; // Slot B acts first.
     state.sides[0].pokemon.pkmn[1].hp = 25;
     state.sides[1].pokemon.pkmn[1].hp = 25;
 
@@ -8789,23 +8791,57 @@ fn test_actual_speed_tie() {
         TestMoveChoice::default(),
     );
 
-    let expected_instructions = vec![StateInstructions {
-        end_of_turn_triggered: true,
-        percentage: 100.0,
-        instruction_list: vec![
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideOne,
-                pokemon_index: PokemonIndex::P0,
-                damage_amount: 25,
-            }),
-            Instruction::Damage(DamageInstruction {
-                side_ref: SideReference::SideTwo,
-                pokemon_index: PokemonIndex::P0,
-                damage_amount: 25,
-            }),
-        ],
-    }];
-    assert_eq!(expected_instructions, vec_of_instructions);
+    let hits = [SideReference::SideOne, SideReference::SideTwo].map(|side_ref| {
+        Instruction::Damage(DamageInstruction {
+            side_ref,
+            pokemon_index: PokemonIndex::P0,
+            damage_amount: 25,
+        })
+    });
+    let mut reversed = hits.clone();
+    reversed.reverse();
+    assert_eq!(vec_of_instructions.len(), 2);
+    for order in [hits, reversed] {
+        assert!(vec_of_instructions.contains(&StateInstructions {
+            end_of_turn_triggered: true,
+            percentage: 50.0,
+            instruction_list: order.to_vec(),
+        }));
+    }
+}
+
+#[test]
+fn tied_attacks_can_each_ko_first_even_in_trick_room() {
+    for trick_room in [false, true] {
+        let mut state = State::default();
+        state.trick_room.active = trick_room;
+        state.trick_room.turns_remaining = if trick_room { 5 } else { 0 };
+        for side in &mut state.sides {
+            side.pokemon.pkmn[0].hp = 0;
+            let mon = &mut side.pokemon.pkmn[1];
+            mon.hp = 1;
+            mon.speed = 189;
+            mon.replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+        }
+        let attack = |side| MoveChoice::Move(SlotReference::SlotB, side, PokemonMoveIndex::M0);
+        let outcomes = generate_instructions_with_state_assertion(
+            &mut state,
+            &MoveChoice::None,
+            &attack(SideReference::SideTwo),
+            &MoveChoice::None,
+            &attack(SideReference::SideOne),
+            true,
+        );
+        let mut wins = [0.0; 2];
+        for branch in outcomes {
+            state.apply_instructions(&branch.instruction_list);
+            let hp = state.sides.each_ref().map(|s| s.pokemon.pkmn[1].hp);
+            assert_eq!(hp[0] + hp[1], 1);
+            wins[hp[1] as usize] += branch.percentage;
+            state.reverse_instructions(&branch.instruction_list);
+        }
+        assert_eq!(wins, [50.0, 50.0]);
+    }
 }
 
 #[test]

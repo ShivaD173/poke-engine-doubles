@@ -3454,12 +3454,11 @@ fn run_move(
     return;
 }
 
-fn remove_low_chance_instructions(
-    instructions: &mut Vec<(StateInstructions, Vec<RemainingToMove>)>,
-    threshold: f32,
-    min_keep: usize,
-    max_keep: usize,
-) {
+// Keep the usual damage/status pruning within a move order. Its mass can
+// be less than 100% when other outcomes have already split on Speed ties.
+fn prune_outcomes(instructions: &mut Vec<MoveBranch>, weight: f32) {
+    combine_duplicate_instructions(instructions);
+    let (threshold, min_keep, max_keep) = (4.0, 3, 10);
     let total_percentage: f32 = instructions.iter().map(|(ins, _)| ins.percentage).sum();
     let min_percentage = total_percentage * threshold / 100.0;
 
@@ -3483,13 +3482,11 @@ fn remove_low_chance_instructions(
         }
     });
     for instruction in instructions.iter_mut() {
-        instruction.0.percentage = instruction.0.percentage * 100.0 / new_total;
+        instruction.0.percentage = instruction.0.percentage * weight / new_total;
     }
 }
 
-fn combine_duplicate_instructions(
-    list_of_instructions: &mut Vec<(StateInstructions, Vec<RemainingToMove>)>,
-) {
+fn combine_duplicate_instructions(list_of_instructions: &mut Vec<MoveBranch>) {
     for i in 0..list_of_instructions.len() {
         let mut j = i + 1;
         while j < list_of_instructions.len() {
@@ -3628,72 +3625,137 @@ fn modify_choice_before_move(
     }
 }
 
-fn speed_comparison(speed: i16, best_speed: i16, trick_room_active: bool) -> bool {
-    if trick_room_active {
-        speed <= best_speed
-    } else {
-        speed >= best_speed
-    }
-}
-
-fn next_to_move(
-    state: &State,
-    need_to_move: &Vec<RemainingToMove>,
-    move_choices: &[Choice; 4],
-) -> (SideReference, SlotReference, usize, i8) {
-    let mut best_index = 0;
-    let mut best_speed = 0;
-    let mut best_priority = -10;
-    let mut found_switch = false;
-
-    // Single pass to find the best move
-    for (index, remaining_to_move) in need_to_move.iter().enumerate() {
-        let is_switch =
-            move_choices[remaining_to_move.choice_index].category == MoveCategory::Switch;
-        let speed = get_effective_speed(
-            state,
-            remaining_to_move.side_ref,
-            &remaining_to_move.slot_ref,
+// Switches have already been processed. Recompute priority and Speed after
+// each action (e.g. Tailwind), retaining every tied actor for this state.
+fn next_to_move(state: &State, remaining: &[RemainingToMove], choices: &[Choice; 4]) -> (u8, i8) {
+    let mut best = (i8::MIN, i16::MIN, false);
+    let mut indices = 0;
+    for (i, actor) in remaining.iter().enumerate() {
+        let choice = &choices[actor.choice_index];
+        let speed = get_effective_speed(state, actor.side_ref, &actor.slot_ref);
+        let priority = get_effective_priority(state, actor.side_ref, &actor.slot_ref, choice);
+        // Resolve passes before equally fast actions (e.g. pivots that save
+        // remaining moves). Empty and fainted slots never need a tie roll.
+        let active = choice.move_id != Choices::NONE
+            && state
+                .get_side_immutable(actor.side_ref)
+                .get_active_immutable(&actor.slot_ref)
+                .hp
+                > 0;
+        let key = (
+            priority,
+            if state.trick_room.active {
+                -speed
+            } else {
+                speed
+            },
+            !active,
         );
-        let priority = if is_switch {
-            10
-        } else {
-            get_effective_priority(
-                state,
-                remaining_to_move.side_ref,
-                &remaining_to_move.slot_ref,
-                &move_choices[remaining_to_move.choice_index],
-            )
-        };
-
-        let is_better = if found_switch && !is_switch {
-            false // we already found a switch, non-switches can't be better
-        } else if !found_switch && is_switch {
-            true // first switch we found
-        } else {
-            // same category, compare priority then speed
-            priority > best_priority
-                || (priority == best_priority
-                    && speed_comparison(speed, best_speed, state.trick_room.active))
-        };
-
-        if is_better {
-            best_index = index;
-            best_speed = speed;
-            best_priority = priority;
-            if is_switch {
-                found_switch = true;
-            }
+        if key > best {
+            best = key;
+            indices = 1 << i;
+        } else if key == best && active {
+            indices |= 1 << i;
         }
     }
+    (indices, best.0)
+}
 
-    let best_move = &need_to_move[best_index];
-    (
-        best_move.side_ref,
-        best_move.slot_ref,
-        best_index,
-        best_priority,
-    )
+type MoveBranch = (StateInstructions, Vec<RemainingToMove>);
+
+fn resolve_moves(
+    state: &mut State,
+    choices: &mut [Choice; 4],
+    targets: &[(SideReference, SlotReference); 4],
+    mut branches: Vec<MoveBranch>,
+    branch_on_damage: bool,
+) -> Vec<MoveBranch> {
+    let mut finished = Vec::new();
+    let mut weight = 100.0;
+    while branches.first().is_some_and(|(_, moves)| !moves.is_empty()) {
+        for _ in 0..branches.len() {
+            let (instructions, remaining) = branches.remove(0);
+            state.apply_instructions(&instructions.instruction_list);
+            let (mut tied, priority) = next_to_move(state, &remaining, choices);
+            let count = tied.count_ones();
+            let run = |state: &mut State,
+                       choices: &mut [Choice; 4],
+                       index: usize,
+                       (instructions, mut moves): MoveBranch,
+                       output: &mut Vec<MoveBranch>| {
+                let actor = moves.remove(index);
+                let i = actor.choice_index;
+                let (side, slot) = targets[i];
+                let target = match (side, slot) {
+                    (SideReference::SideOne, SlotReference::SlotA) => 0,
+                    (SideReference::SideOne, SlotReference::SlotB) => 1,
+                    (SideReference::SideTwo, SlotReference::SlotA) => 2,
+                    (SideReference::SideTwo, SlotReference::SlotB) => 3,
+                };
+                let base = choices[i].priority;
+                choices[i].priority = priority;
+                generate_instructions_from_move(
+                    state,
+                    choices,
+                    i,
+                    target,
+                    actor.side_ref,
+                    actor.slot_ref,
+                    side,
+                    slot,
+                    instructions,
+                    output,
+                    moves,
+                    branch_on_damage,
+                );
+                choices[i].priority = base;
+            };
+            if count == 1 {
+                run(
+                    state,
+                    choices,
+                    tied.trailing_zeros() as usize,
+                    (instructions, remaining),
+                    &mut branches,
+                );
+                continue;
+            }
+            // Resolve each tied order separately so the ordinary low-probability
+            // pruning cannot discard one order or bias its probability.
+            weight -= instructions.percentage;
+            let share = instructions.percentage / (100.0 * count as f32);
+            while tied != 0 {
+                let index = tied.trailing_zeros() as usize;
+                tied &= tied - 1;
+                let mut outcomes = Vec::new();
+                run(
+                    state,
+                    choices,
+                    index,
+                    (instructions.clone(), remaining.clone()),
+                    &mut outcomes,
+                );
+                prune_outcomes(&mut outcomes, 100.0);
+                let mut outcomes =
+                    resolve_moves(state, choices, targets, outcomes, branch_on_damage);
+                for (result, _) in &mut outcomes {
+                    result.update_percentage(share);
+                }
+                finished.extend(outcomes);
+                // generate_instructions_from_move restores the pre-turn state.
+                if tied != 0 {
+                    state.apply_instructions(&instructions.instruction_list);
+                }
+            }
+        }
+        prune_outcomes(&mut branches, weight);
+    }
+    if finished.is_empty() {
+        return branches;
+    }
+    finished.extend(branches);
+    combine_duplicate_instructions(&mut finished);
+    finished
 }
 
 fn get_active_protosynthesis(slot: &SideSlot) -> Option<PokemonVolatileStatus> {
@@ -5419,8 +5481,6 @@ pub fn generate_instructions_from_move_pair(
         }
     }
 
-    let mut state_instructions_vec: Vec<(StateInstructions, Vec<RemainingToMove>)> =
-        Vec::with_capacity(16);
     let mut incoming_instructions: StateInstructions = StateInstructions::default();
 
     // run switches first
@@ -5586,114 +5646,20 @@ pub fn generate_instructions_from_move_pair(
         });
     }
 
-    let num_moves_to_do = need_to_move.len();
-    state_instructions_vec.push((incoming_instructions, need_to_move));
-
-    let mut num_moves_done = 0;
-    while num_moves_done < num_moves_to_do {
-        let mut i = 0;
-        let vec_len = state_instructions_vec.len();
-        while i < vec_len {
-            let (state_instruction, mut remaining_to_move) = state_instructions_vec.remove(0);
-            state.apply_instructions(&state_instruction.instruction_list);
-            let (
-                attacker_choice_index,
-                attacker_side_ref,
-                attacker_slot_ref,
-                target_side_ref,
-                target_slot_ref,
-            ) = match next_to_move(&state, &remaining_to_move, &move_choices) {
-                (
-                    SideReference::SideOne,
-                    SlotReference::SlotA,
-                    chosen_index,
-                    move_effective_priority,
-                ) => {
-                    remaining_to_move.remove(chosen_index);
-                    move_choices[0].priority = move_effective_priority;
-                    (
-                        0,
-                        SideReference::SideOne,
-                        SlotReference::SlotA,
-                        side_one_a_target_side,
-                        side_one_a_target_slot,
-                    )
-                }
-                (
-                    SideReference::SideOne,
-                    SlotReference::SlotB,
-                    chosen_index,
-                    move_effective_priority,
-                ) => {
-                    remaining_to_move.remove(chosen_index);
-                    move_choices[1].priority = move_effective_priority;
-                    (
-                        1,
-                        SideReference::SideOne,
-                        SlotReference::SlotB,
-                        side_one_b_target_side,
-                        side_one_b_target_slot,
-                    )
-                }
-                (
-                    SideReference::SideTwo,
-                    SlotReference::SlotA,
-                    chosen_index,
-                    move_effective_priority,
-                ) => {
-                    remaining_to_move.remove(chosen_index);
-                    move_choices[2].priority = move_effective_priority;
-                    (
-                        2,
-                        SideReference::SideTwo,
-                        SlotReference::SlotA,
-                        side_two_a_target_side,
-                        side_two_a_target_slot,
-                    )
-                }
-                (
-                    SideReference::SideTwo,
-                    SlotReference::SlotB,
-                    chosen_index,
-                    move_effective_priority,
-                ) => {
-                    remaining_to_move.remove(chosen_index);
-                    move_choices[3].priority = move_effective_priority;
-                    (
-                        3,
-                        SideReference::SideTwo,
-                        SlotReference::SlotB,
-                        side_two_b_target_side,
-                        side_two_b_target_slot,
-                    )
-                }
-            };
-            let target_choice_index = match (target_side_ref, target_slot_ref) {
-                (SideReference::SideOne, SlotReference::SlotA) => 0,
-                (SideReference::SideOne, SlotReference::SlotB) => 1,
-                (SideReference::SideTwo, SlotReference::SlotA) => 2,
-                (SideReference::SideTwo, SlotReference::SlotB) => 3,
-            };
-            generate_instructions_from_move(
-                state,
-                &mut move_choices,
-                attacker_choice_index,
-                target_choice_index,
-                attacker_side_ref,
-                attacker_slot_ref,
-                target_side_ref,
-                target_slot_ref,
-                state_instruction,
-                &mut state_instructions_vec,
-                remaining_to_move,
-                branch_on_damage,
-            );
-            i += 1;
-        }
-        combine_duplicate_instructions(&mut state_instructions_vec);
-        remove_low_chance_instructions(&mut state_instructions_vec, 4.0, 3, 10);
-        num_moves_done += 1;
-    }
+    let mut initial = Vec::with_capacity(16);
+    initial.push((incoming_instructions, need_to_move));
+    let mut state_instructions_vec = resolve_moves(
+        state,
+        &mut move_choices,
+        &[
+            (side_one_a_target_side, side_one_a_target_slot),
+            (side_one_b_target_side, side_one_b_target_slot),
+            (side_two_a_target_side, side_two_a_target_slot),
+            (side_two_b_target_side, side_two_b_target_slot),
+        ],
+        initial,
+        branch_on_damage,
+    );
 
     for (state_instruction, _) in state_instructions_vec.iter_mut() {
         state.apply_instructions(&state_instruction.instruction_list);
