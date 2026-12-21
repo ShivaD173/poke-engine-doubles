@@ -47,7 +47,27 @@ use crate::pokemon::PokemonName;
 
 pub const PARALYSIS_CHANCE: f32 = 0.125;
 pub const THAW_CHANCE: f32 = 0.25;
-pub const BASE_CRIT_CHANCE: f32 = 0.0; // normally (1.0 / 24.0)
+pub const BASE_CRIT_CHANCE: f32 = 0.0;
+
+/// Select damage branching per expansion. Boolean callers keep the original
+/// doubles behavior, including boosted and guaranteed critical hits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DamageBranching {
+    Mean,
+    Rolls,
+    RollsWithCrits,
+}
+
+impl From<bool> for DamageBranching {
+    fn from(branch_on_damage: bool) -> Self {
+        if branch_on_damage {
+            Self::Rolls
+        } else {
+            Self::Mean
+        }
+    }
+}
+
 pub const MAX_SLEEP_TURNS: i8 = 3;
 pub const HIT_SELF_IN_CONFUSION_CHANCE: f32 = 1.0 / 3.0;
 pub const CONSECUTIVE_PROTECT_CHANCE: f32 = 1.0 / 3.0;
@@ -2543,8 +2563,9 @@ pub fn generate_instructions_from_move(
     incoming_instructions: StateInstructions,
     final_instructions: &mut Vec<(StateInstructions, Vec<RemainingToMove>)>,
     remaining_to_move: Vec<RemainingToMove>,
-    branch_on_damage: bool,
+    branching: impl Into<DamageBranching>,
 ) {
+    let branching = branching.into();
     // Split up spread moves into individual targets, if necessary
     let choices: Vec<(usize, SideReference, SlotReference)> =
         match move_choices[attacker_choice_index].move_choice_target {
@@ -2691,7 +2712,7 @@ pub fn generate_instructions_from_move(
                 &mut results,
                 remaining_moves,
                 i == len - 1,
-                branch_on_damage,
+                branching,
                 &mut successful_hits,
             );
             for (result_index, (instructions, remaining_moves)) in results.into_iter().enumerate() {
@@ -2781,7 +2802,12 @@ pub fn generate_instructions_from_move(
     final_instructions.extend(state_instructions_vec);
 }
 
-fn get_crit_rate(choice: &Choice, attacker: &Pokemon, defender_active: &Pokemon) -> f32 {
+fn get_crit_rate(
+    choice: &Choice,
+    attacker: &Pokemon,
+    defender_active: &Pokemon,
+    branching: DamageBranching,
+) -> f32 {
     if defender_active.ability == Abilities::BATTLEARMOR
         || defender_active.ability == Abilities::SHELLARMOR
     {
@@ -2803,6 +2829,7 @@ fn get_crit_rate(choice: &Choice, attacker: &Pokemon, defender_active: &Pokemon)
     }
     match stage {
         -1 => 0.0,
+        0 if branching == DamageBranching::RollsWithCrits => 1.0 / 24.0,
         0 => BASE_CRIT_CHANCE,
         1 => 1.0 / 8.0,
         2 => 1.0 / 2.0,
@@ -2822,7 +2849,7 @@ fn run_move(
     mut final_instructions: &mut Vec<(StateInstructions, Vec<RemainingToMove>)>,
     remaining_to_move: Vec<RemainingToMove>,
     final_run_move: bool,
-    branch_on_damage: bool,
+    branching: DamageBranching,
     successful_hits: &mut Vec<usize>,
 ) {
     if state.use_damage_dealt {
@@ -3241,7 +3268,7 @@ fn run_move(
                 &mut final_instructions,
                 remaining_to_move.clone(),
                 final_run_move,
-                false,
+                DamageBranching::Mean,
                 successful_hits,
             );
         }
@@ -3363,10 +3390,10 @@ fn run_move(
     let mut does_damage = false;
     let (mut branch_damage, mut regular_damage) = (0, 0);
     let mut branch_instructions: Option<StateInstructions> = None;
-    let crit_rate = get_crit_rate(choice, attacker, defender_active);
+    let crit_rate = get_crit_rate(choice, attacker, defender_active, branching);
     if let Some((normal, critical)) = damage {
         does_damage = true;
-        if branch_on_damage {
+        if branching != DamageBranching::Mean {
             let (regular, branch, chance) =
                 damage_branches(normal, critical, defender_active.hp, crit_rate);
             regular_damage = regular;
@@ -3668,7 +3695,7 @@ fn resolve_moves(
     choices: &mut [Choice; 4],
     targets: &[(SideReference, SlotReference); 4],
     mut branches: Vec<MoveBranch>,
-    branch_on_damage: bool,
+    branching: DamageBranching,
 ) -> Vec<MoveBranch> {
     let mut finished = Vec::new();
     let mut weight = 100.0;
@@ -3706,7 +3733,7 @@ fn resolve_moves(
                     instructions,
                     output,
                     moves,
-                    branch_on_damage,
+                    branching,
                 );
                 choices[i].priority = base;
             };
@@ -3736,8 +3763,7 @@ fn resolve_moves(
                     &mut outcomes,
                 );
                 prune_outcomes(&mut outcomes, 100.0);
-                let mut outcomes =
-                    resolve_moves(state, choices, targets, outcomes, branch_on_damage);
+                let mut outcomes = resolve_moves(state, choices, targets, outcomes, branching);
                 for (result, _) in &mut outcomes {
                     result.update_percentage(share);
                 }
@@ -5250,6 +5276,24 @@ pub fn generate_instructions_from_move_pair(
     side_two_b_move: &MoveChoice,
     branch_on_damage: bool,
 ) -> Vec<StateInstructions> {
+    generate_instructions_with_branching(
+        state,
+        side_one_a_move,
+        side_one_b_move,
+        side_two_a_move,
+        side_two_b_move,
+        branch_on_damage.into(),
+    )
+}
+
+pub fn generate_instructions_with_branching(
+    state: &mut State,
+    side_one_a_move: &MoveChoice,
+    side_one_b_move: &MoveChoice,
+    side_two_a_move: &MoveChoice,
+    side_two_b_move: &MoveChoice,
+    branching: DamageBranching,
+) -> Vec<StateInstructions> {
     if state.team_preview {
         let (s1a_lead, s1a_faint) = match side_one_a_move {
             MoveChoice::TeamPreview(lead, faint) => (*lead, *faint),
@@ -5658,7 +5702,7 @@ pub fn generate_instructions_from_move_pair(
             (side_two_b_target_side, side_two_b_target_slot),
         ],
         initial,
-        branch_on_damage,
+        branching,
     );
 
     for (state_instruction, _) in state_instructions_vec.iter_mut() {

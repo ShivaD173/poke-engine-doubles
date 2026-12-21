@@ -2082,6 +2082,44 @@ fn test_increased_crit_move_with_scope_lens() {
 }
 
 #[test]
+fn ordinary_crits_are_local_to_the_expansion() {
+    use poke_engine::engine::generate_instructions::{
+        generate_instructions_with_branching, DamageBranching,
+    };
+    let mut state = State::default();
+    let attack = MoveChoice::Move(
+        SlotReference::SlotA,
+        SideReference::SideTwo,
+        PokemonMoveIndex::M0,
+    );
+    let check = |state: &mut State, mode| {
+        let before = state.serialize();
+        let moves = generate_instructions_with_branching(
+            state,
+            &attack,
+            &MoveChoice::None,
+            &MoveChoice::None,
+            &MoveChoice::None,
+            mode,
+        );
+        assert_eq!(state.serialize(), before);
+        moves
+    };
+    state.sides[0].pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::TACKLE);
+    let rolls = check(&mut state, DamageBranching::RollsWithCrits);
+    assert_eq!(rolls.len(), 2);
+    assert!((rolls[1].percentage - 100.0 / 24.0).abs() < 0.001);
+    assert_eq!(check(&mut state, DamageBranching::Rolls).len(), 1);
+    state.sides[0].pokemon.pkmn[0].replace_move(PokemonMoveIndex::M0, Choices::SLASH);
+    assert_eq!(
+        check(&mut state, DamageBranching::RollsWithCrits),
+        check(&mut state, DamageBranching::Rolls)
+    );
+    state.sides[1].pokemon.pkmn[0].ability = Abilities::SHELLARMOR;
+    assert_eq!(check(&mut state, DamageBranching::RollsWithCrits).len(), 1);
+}
+
+#[test]
 fn test_regular_move_does_not_crit() {
     let mut state = State::default();
 

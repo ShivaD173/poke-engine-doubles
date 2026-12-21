@@ -1,5 +1,5 @@
 use crate::engine::evaluate::evaluate;
-use crate::engine::generate_instructions::generate_instructions_from_move_pair;
+use crate::engine::generate_instructions::{generate_instructions_with_branching, DamageBranching};
 use crate::engine::state::{MoveChoice, MoveOptions};
 use crate::heuristics::rank_side_pairs;
 use crate::instruction::StateInstructions;
@@ -424,10 +424,6 @@ impl Node {
         best_idx
     }
 
-    /// looks up or creates the child branch for `(s1_index, s2_index)` and
-    /// returns one sampled child, applying virtual loss bookkeeping.  Returns
-    /// `None` when the node should not be expanded (depth cap reached, battle
-    /// over, or both sides have no valid move).
     fn expand<R: Rng + ?Sized>(
         &self,
         state: &mut State,
@@ -437,6 +433,25 @@ impl Node {
         rng: &mut R,
         children: &ChildMap,
     ) -> Option<*const Node> {
+        let branch = self.generate_branch(state, s1_index, s2_index, parent_is_root, false)?;
+        let key = (self.as_key(), s1_index, s2_index);
+        // Concurrent expansions all sample the branch installed by the
+        // first writer for this matchup.
+        let branch_ref = children.entry(key).or_insert(branch);
+
+        Some(branch_ref.sample(rng))
+    }
+
+    /// Build a weighted branch without installing it. The batching adapter
+    /// can enable ordinary crits for a single matchup independently.
+    fn generate_branch(
+        &self,
+        state: &mut State,
+        s1_index: usize,
+        s2_index: usize,
+        parent_is_root: bool,
+        ordinary_crits: bool,
+    ) -> Option<SharedBranch> {
         if self.depth >= MCTS_MAX_DEPTH {
             return None;
         }
@@ -464,13 +479,13 @@ impl Node {
             (parent_is_root && options.s1.len() < 20) || options.s2.len() < 20
         };
 
-        let instructions = generate_instructions_from_move_pair(
-            state,
-            &s1_move.0,
-            &s1_move.1,
-            &s2_move.0,
-            &s2_move.1,
-            should_branch_on_damage,
+        let branching = match (should_branch_on_damage, ordinary_crits) {
+            (false, _) => DamageBranching::Mean,
+            (true, false) => DamageBranching::Rolls,
+            (true, true) => DamageBranching::RollsWithCrits,
+        };
+        let instructions = generate_instructions_with_branching(
+            state, &s1_move.0, &s1_move.1, &s2_move.0, &s2_move.1, branching,
         );
 
         let mut total_weight = 0.0f32;
@@ -488,17 +503,10 @@ impl Node {
                 Node::new_child(instr, child_depth)
             })
             .collect::<Arc<[Node]>>();
-        let branch = SharedBranch {
+        Some(SharedBranch {
             nodes,
             total_weight,
-        };
-
-        let key = (self.as_key(), s1_index, s2_index);
-        // entry() on DashMap is atomic per-shard: only one thread will
-        // construct the branch; all others get the winner's branch
-        let branch_ref = children.entry(key).or_insert(branch);
-
-        Some(branch_ref.sample(rng))
+        })
     }
 
     fn rollout(&self, state: &State, root_eval: f32) -> f32 {
