@@ -12,6 +12,18 @@ use std::time::Duration;
 const MCTS_MAX_DEPTH: u8 = 6;
 const ROOT_INITIAL_VISITS: u32 = 20;
 const NON_ROOT_INITIAL_VISITS: u32 = 4;
+const UCB_EXPLORATION: f32 = 2.0;
+const TEAM_PREVIEW_ROOT_EXPLORATION: f32 = 8.0;
+
+// Foul Play also compiles mcts_threaded.rs in its own crate.
+pub fn ucb_exploration(root: bool, team_preview: bool, parent_visits: u32) -> f32 {
+    let coefficient = if root && team_preview {
+        TEAM_PREVIEW_ROOT_EXPLORATION
+    } else {
+        UCB_EXPLORATION
+    };
+    coefficient * (parent_visits.max(1) as f32).ln()
+}
 
 fn sigmoid(x: f32) -> f32 {
     // Tuned so that ~400 points is very close to 1.0
@@ -154,7 +166,12 @@ impl Node {
         }
     }
 
-    fn select_move_index<R: Rng + ?Sized>(&self, options: &[MoveNode], rng: &mut R) -> usize {
+    fn select_move_index<R: Rng + ?Sized>(
+        &self,
+        options: &[MoveNode],
+        team_preview: bool,
+        rng: &mut R,
+    ) -> usize {
         // Sample independently for each side until every action reaches this
         // node's minimum. Actual action visits, not parent visits, set the phase.
         let minimum = self.initial_visits();
@@ -173,7 +190,7 @@ impl Node {
                 .0;
         }
 
-        let exploration = 2.0 * (self.times_visited.max(1) as f32).ln();
+        let exploration = ucb_exploration(self.root, team_preview, self.times_visited);
         let mut best_score = f32::NEG_INFINITY;
         let mut best_index = 0;
         let mut ties = 0;
@@ -216,8 +233,10 @@ impl Node {
             );
         }
 
-        let s1_mc_index = self.select_move_index(self.s1_options.as_ref().unwrap(), rng);
-        let s2_mc_index = self.select_move_index(self.s2_options.as_ref().unwrap(), rng);
+        let s1_mc_index =
+            self.select_move_index(self.s1_options.as_ref().unwrap(), state.team_preview, rng);
+        let s2_mc_index =
+            self.select_move_index(self.s2_options.as_ref().unwrap(), state.team_preview, rng);
 
         let s1_key = self.s1_options.as_ref().unwrap()[s1_mc_index].to_u16();
         let s2_key = self.s2_options.as_ref().unwrap()[s2_mc_index].to_u16();
@@ -352,7 +371,7 @@ impl MoveNode {
         (self.move_choice.0.to_u8() as u16) << 8 | (self.move_choice.1.to_u8() as u16)
     }
     pub fn ucb1(&self, parent_visits: u32) -> f32 {
-        self.ucb1_with_exploration(2.0 * (parent_visits as f32).ln())
+        self.ucb1_with_exploration(UCB_EXPLORATION * (parent_visits as f32).ln())
     }
 
     fn ucb1_with_exploration(&self, exploration: f32) -> f32 {

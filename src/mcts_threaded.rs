@@ -3,7 +3,7 @@ use crate::engine::generate_instructions::generate_instructions_from_move_pair;
 use crate::engine::state::{MoveChoice, MoveOptions};
 use crate::heuristics::rank_side_pairs;
 use crate::instruction::StateInstructions;
-use crate::mcts::{MctsResult, MctsSideResult};
+use crate::mcts::{ucb_exploration, MctsResult, MctsSideResult};
 use crate::state::{SideReference, State};
 use dashmap::DashMap;
 use rand::prelude::*;
@@ -297,9 +297,10 @@ impl Node {
             .load(Ordering::Acquire)
             .saturating_add(self.virtual_losses.load(Ordering::Acquire).max(0) as u32)
             .max(1);
+        let exploration = ucb_exploration(self.root, state.team_preview, parent_visits);
         (
-            self.maximize_ucb_for_side(&options.s1, parent_visits),
-            self.maximize_ucb_for_side(&options.s2, parent_visits),
+            self.maximize_ucb_for_side(&options.s1, parent_visits, exploration),
+            self.maximize_ucb_for_side(&options.s2, parent_visits, exploration),
         )
     }
 
@@ -352,7 +353,12 @@ impl Node {
         }
     }
 
-    fn maximize_ucb_for_side(&self, side_options: &[MoveNode], parent_visits: u32) -> usize {
+    fn maximize_ucb_for_side(
+        &self,
+        side_options: &[MoveNode],
+        parent_visits: u32,
+        exploration: f32,
+    ) -> usize {
         // root does not do progressive widening
         let k = if self.root {
             side_options.len()
@@ -382,7 +388,6 @@ impl Node {
             FPU_DEFAULT_Q
         };
         let v_min = (parent_visits.max(1) as f32 / k as f32).max(1.0);
-        let two_log_n = 2.0 * (parent_visits as f32).ln().max(0.0);
 
         // max pass; ties resolve to the earlier index (top heuristic rank)
         // because we use a strict `>` against best_ucb.
@@ -396,7 +401,7 @@ impl Node {
                 fpu_q
             };
             let denom = visits as f32 + v_min;
-            let ucb = avg + (two_log_n / denom).sqrt();
+            let ucb = avg + (exploration / denom).sqrt();
             if ucb > best_ucb {
                 best_idx = i;
                 best_ucb = ucb;

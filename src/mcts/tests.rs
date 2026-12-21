@@ -21,7 +21,7 @@ fn root_and_descendants_reach_their_minimum_before_ucb() {
         let mut options = options(5);
         let mut rng = StdRng::seed_from_u64(42);
         for _ in 0..5 * minimum {
-            let index = node.select_move_index(&options, &mut rng);
+            let index = node.select_move_index(&options, false, &mut rng);
             assert!(options[index].visits < minimum);
             options[index].visits += 1;
             options[index].total_score += if index == 3 { 1.0 } else { 0.0 };
@@ -29,11 +29,11 @@ fn root_and_descendants_reach_their_minimum_before_ucb() {
         }
         assert!(options.iter().all(|option| option.visits == minimum));
         // All actions have equal visits now: UCB chooses the best mean.
-        assert_eq!(node.select_move_index(&options, &mut rng), 3);
+        assert_eq!(node.select_move_index(&options, false, &mut rng), 3);
         // One low-valued action still needs a visit, even with a large N.
         options[1].visits -= 1;
         node.times_visited = 10_000;
-        assert_eq!(node.select_move_index(&options, &mut rng), 1);
+        assert_eq!(node.select_move_index(&options, false, &mut rng), 1);
     }
 }
 
@@ -47,8 +47,8 @@ fn sides_explore_independently_instead_of_repeating_diagonal_pairs() {
         let mut rng = StdRng::seed_from_u64(42);
         let mut pairs = Vec::new();
         for _ in 0..12 * minimum {
-            let a = node.select_move_index(&s1, &mut rng);
-            let b = node.select_move_index(&s2, &mut rng);
+            let a = node.select_move_index(&s1, false, &mut rng);
+            let b = node.select_move_index(&s2, false, &mut rng);
             assert!(s1[a].visits < minimum);
             assert!(s2[b].visits < minimum);
             s1[a].visits += 1;
@@ -73,8 +73,8 @@ fn unequal_action_counts_finish_initial_exploration_independently() {
         let mut s2 = options(3);
         let mut rng = StdRng::seed_from_u64(42);
         for iteration in 0..3 * minimum {
-            let a = node.select_move_index(&s1, &mut rng);
-            let b = node.select_move_index(&s2, &mut rng);
+            let a = node.select_move_index(&s1, false, &mut rng);
+            let b = node.select_move_index(&s2, false, &mut rng);
             if iteration == 2 * minimum {
                 assert!(s1.iter().all(|option| option.visits == minimum));
                 assert!(s2.iter().any(|option| option.visits < minimum));
@@ -112,11 +112,11 @@ fn ucb_uses_all_actions_and_breaks_equal_scores_randomly() {
     let mut rng = StdRng::seed_from_u64(42);
     let mut counts = [0; 4];
     for _ in 0..20_000 {
-        counts[node.select_move_index(&options, &mut rng)] += 1;
+        counts[node.select_move_index(&options, false, &mut rng)] += 1;
     }
     assert!(counts.iter().all(|&count| (4_600..5_400).contains(&count)));
     options[2].total_score = 25.0;
-    assert_eq!(node.select_move_index(&options, &mut rng), 2);
+    assert_eq!(node.select_move_index(&options, false, &mut rng), 2);
     assert_eq!(options[2].total_score, 25.0);
 
     // All actions meet even the root minimum; UCB still values uncertainty.
@@ -129,7 +129,48 @@ fn ucb_uses_all_actions_and_breaks_equal_scores_randomly() {
     options[3].visits = 1_000;
     options[3].total_score = 800.0;
     node.times_visited = 3_020;
-    assert_eq!(node.select_move_index(&options, &mut rng), 1);
+    assert_eq!(node.select_move_index(&options, false, &mut rng), 1);
+}
+
+#[test]
+fn only_preview_roots_double_the_ucb_bonus_for_both_sides() {
+    let mut node = Node::new(0);
+    node.times_visited = 500;
+    let mut rng = StdRng::seed_from_u64(42);
+    let mut state = State::default();
+    for side in [&mut node.s1_options, &mut node.s2_options] {
+        let mut actions = options(2);
+        // The extra bonus for the less visited action is 0.176 normally,
+        // or 0.353 at preview. Only the latter outweighs the 0.25 mean gap.
+        actions[0].visits = 400;
+        actions[0].total_score = 300.0;
+        actions[1].visits = 100;
+        actions[1].total_score = 50.0;
+        *side = Some(actions);
+    }
+    for (root, preview, coefficient, expected) in [
+        (true, true, 8.0, 1),
+        (true, false, 2.0, 0),
+        (false, true, 2.0, 0),
+        (false, false, 2.0, 0),
+    ] {
+        assert_eq!(
+            ucb_exploration(root, preview, node.times_visited),
+            coefficient * 500_f32.ln()
+        );
+        node.root = root;
+        state.team_preview = preview;
+        let (_, a, b) = unsafe {
+            node.selection(
+                &mut state,
+                &mut MoveOptions::new(),
+                &mut HashMap::new(),
+                &mut Vec::new(),
+                &mut rng,
+            )
+        };
+        assert_eq!((a, b), (expected, expected));
+    }
 }
 
 #[test]

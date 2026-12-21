@@ -33,8 +33,13 @@ turn depth zero uses four. Once every action for that side reaches the minimum,
 selection uses UCB1 over every available action:
 
 ```text
-Q(action) + sqrt(2 * ln(parent_visits) / action_visits)
+Q(action) + sqrt(c * ln(parent_visits) / action_visits)
 ```
+
+Both sides use `c = 8.0` at the team preview root and `c = 2.0` everywhere
+else. This doubles the exploration bonus for lineup selection at equal visit
+counts. The shared-tree search uses the same coefficients with its own
+smoothed visit counts.
 
 Equal UCB scores are broken randomly. For a side with 40 actions, value-based
 selection begins after 800 action visits at the root or 160 at a deeper node,
@@ -63,8 +68,8 @@ Rollout remains the existing static, root-relative evaluation. There is no
 additional move simulation after the reached leaf. A six-turn cap is a maximum,
 not a guarantee that every iteration reaches six turns.
 
-The separate shared-tree implementation retains its existing selection policy,
-heuristics, and widening rules. Its six-turn limit is unchanged.
+The separate shared-tree implementation retains its existing heuristics
+and widening rules. Its six-turn limit is unchanged.
 
 ## Verification and practical effects
 
