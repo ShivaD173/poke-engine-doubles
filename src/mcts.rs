@@ -25,6 +25,44 @@ pub fn ucb_exploration(root: bool, team_preview: bool, parent_visits: u32) -> f3
     coefficient * (parent_visits.max(1) as f32).ln()
 }
 
+// At preview six different reserve pairs can all explore the same opening.
+// Give the lead pair its own uncertainty bonus, shared across those lineups.
+// The table lives only during root selection, never on descendant nodes.
+pub struct PreviewLeadBonus([f32; 36]);
+
+impl PreviewLeadBonus {
+    fn key(pair: &(MoveChoice, MoveChoice)) -> usize {
+        match pair {
+            (MoveChoice::TeamPreview(a, _), MoveChoice::TeamPreview(b, _)) => {
+                let (a, b) = (*a as usize, *b as usize);
+                6 * a.min(b) + a.max(b)
+            }
+            _ => 0,
+        }
+    }
+
+    pub fn new<'a>(
+        options: impl Iterator<Item = (&'a (MoveChoice, MoveChoice), u32)>,
+        exploration: f32,
+    ) -> Self {
+        let mut visits = [0u32; 36];
+        for (pair, count) in options {
+            visits[Self::key(pair)] += count;
+        }
+        let mut bonus = [0.0; 36];
+        for (value, count) in bonus.iter_mut().zip(visits) {
+            if count != 0 {
+                *value = (exploration / count as f32).sqrt();
+            }
+        }
+        Self(bonus)
+    }
+
+    pub fn get(&self, pair: &(MoveChoice, MoveChoice)) -> f32 {
+        self.0[Self::key(pair)]
+    }
+}
+
 fn sigmoid(x: f32) -> f32 {
     // Tuned so that ~400 points is very close to 1.0
     1.0 / (1.0 + (-0.0062 * x).exp())
@@ -191,11 +229,18 @@ impl Node {
         }
 
         let exploration = ucb_exploration(self.root, team_preview, self.times_visited);
+        let leads = (self.root && team_preview).then(|| {
+            PreviewLeadBonus::new(
+                options.iter().map(|o| (&o.move_choice, o.visits)),
+                exploration,
+            )
+        });
         let mut best_score = f32::NEG_INFINITY;
         let mut best_index = 0;
         let mut ties = 0;
         for (index, option) in options.iter().enumerate() {
-            let score = option.ucb1_with_exploration(exploration);
+            let score = option.ucb1_with_exploration(exploration)
+                + leads.as_ref().map_or(0.0, |b| b.get(&option.move_choice));
             if score > best_score {
                 best_score = score;
                 best_index = index;

@@ -41,6 +41,13 @@ else. This doubles the exploration bonus for lineup selection at equal visit
 counts. The shared-tree search uses the same coefficients with its own
 smoothed visit counts.
 
+At the preview root, each side adds a second exploration bonus of
+`sqrt(8 * ln(parent_visits) / lead_visits)`. Lead visits sum the visits
+to every lineup with the same two leads in either order. This gives a
+less explored opening a chance to compete when several reserve combinations
+already cover the favorite. Each lineup keeps its own score and visit count.
+The bonus only affects selection during search.
+
 Equal UCB scores are broken randomly. For a side with 40 actions, value-based
 selection begins after 800 action visits at the root or 160 at a deeper node,
 compared with the original 2,000 under the 50-visit policy. The two sides can

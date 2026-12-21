@@ -12,6 +12,33 @@ fn options(count: usize) -> Vec<MoveNode> {
 }
 
 #[test]
+fn preview_explores_another_lead_before_more_variants_of_the_favorite() {
+    use crate::state::PokemonIndex::*;
+    use MoveChoice::TeamPreview as Lead;
+    let mut node = Node::new(0);
+    node.root = true;
+    node.times_visited = 300;
+    let mut actions = options(3);
+    for action in &mut actions {
+        action.visits = 100;
+        action.total_score = 50.0;
+    }
+    actions[0].move_choice = (Lead(P0, P4), Lead(P1, P5));
+    actions[1].move_choice = (Lead(P1, P3), Lead(P0, P5));
+    actions[2].move_choice = (Lead(P0, P4), Lead(P2, P5));
+    actions[0].total_score = 55.0;
+    let mut rng = StdRng::seed_from_u64(42);
+    // Same lineup visits, but 200 visits to the first opening vs 100.
+    assert_eq!(node.select_move_index(&actions, true, &mut rng), 2);
+    assert_eq!(node.select_move_index(&actions, false, &mut rng), 0);
+    node.root = false;
+    assert_eq!(node.select_move_index(&actions, true, &mut rng), 0);
+    node.root = true;
+    actions[0].total_score = 90.0;
+    assert_eq!(node.select_move_index(&actions, true, &mut rng), 0);
+}
+
+#[test]
 fn root_and_descendants_reach_their_minimum_before_ucb() {
     for (is_root, minimum) in [(true, 20), (false, 4)] {
         // Descendants can still be at depth zero during preview/replacements.
